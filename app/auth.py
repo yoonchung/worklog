@@ -1,3 +1,4 @@
+import hmac
 import logging
 import os
 import secrets
@@ -6,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 from cryptography.fernet import Fernet
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
 from fastapi.responses import RedirectResponse
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy.orm import Session
@@ -36,6 +37,27 @@ SESSION_SECRET_KEY = os.environ.get("SESSION_SECRET_KEY", "")
 GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token"
 SESSION_COOKIE = "session"
 SESSION_MAX_AGE = 60 * 60 * 24 * 7  # 7 days
+# Ties a sign-in attempt to the browser that started it (see github_login).
+OAUTH_STATE_COOKIE = "oauth_state"
+OAUTH_STATE_MAX_AGE = 300  # 5 minutes to finish signing in on GitHub
+
+
+def _cookie_secure() -> bool:
+    """Whether cookies get the Secure flag (sent over HTTPS only).
+
+    SESSION_COOKIE_SECURE=true/false overrides; otherwise it follows the
+    callback URL, so an https deploy gets Secure cookies and
+    http://localhost keeps working without extra settings.
+    """
+    override = os.environ.get("SESSION_COOKIE_SECURE", "").strip().lower()
+    if override in ("true", "1", "yes"):
+        return True
+    if override in ("false", "0", "no"):
+        return False
+    return GITHUB_REDIRECT_URI.lower().startswith("https://")
+
+
+COOKIE_SECURE = _cookie_secure()
 # Refresh a little before expiry so a token can't expire mid-sync.
 TOKEN_REFRESH_MARGIN = timedelta(minutes=5)
 
@@ -175,33 +197,84 @@ def get_access_token(user: User, db: Session) -> str:
     return data["access_token"]
 
 
+def set_session_cookie(response: Response, user_id: int) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=create_session_cookie(user_id),
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite="lax",
+        max_age=SESSION_MAX_AGE,
+    )
+
+
+def clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(SESSION_COOKIE, httponly=True, secure=COOKIE_SECURE, samesite="lax")
+
+
 @router.get("/github")
 async def github_login():
     """Redirect the user to GitHub to authorize the WorkLog GitHub App."""
     if not GITHUB_CLIENT_ID:
         raise HTTPException(status_code=500, detail="GITHUB_APP_CLIENT_ID not configured")
 
-    # Sign a random nonce as the state to prevent CSRF.
+    # CSRF protection for the sign-in flow: the random nonce goes both into
+    # the signed `state` sent to GitHub and into a short-lived cookie in this
+    # browser. The callback requires both to match, so a callback URL started
+    # in someone else's browser (e.g. to sign the victim into the attacker's
+    # GitHub account) is rejected. A signed state alone can't tell browsers apart.
     # No `scope`: a GitHub App's access comes from its permissions and from
     # the repositories the user installed it on, not from OAuth scopes.
-    state = _signer().dumps(secrets.token_hex(16))
+    nonce = secrets.token_urlsafe(16)
+    state = _signer().dumps(nonce)
     url = (
         "https://github.com/login/oauth/authorize"
         f"?client_id={GITHUB_CLIENT_ID}"
         f"&redirect_uri={GITHUB_REDIRECT_URI}"
         f"&state={state}"
     )
-    return RedirectResponse(url)
+    response = RedirectResponse(url)
+    response.set_cookie(
+        key=OAUTH_STATE_COOKIE,
+        value=nonce,
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite="lax",  # sent on GitHub's top-level redirect back to us
+        max_age=OAUTH_STATE_MAX_AGE,
+        path="/auth",
+    )
+    return response
+
+
+def _state_matches(state: str, cookie_nonce: str | None) -> bool:
+    if not cookie_nonce:
+        return False
+    try:
+        nonce = _signer().loads(state, max_age=OAUTH_STATE_MAX_AGE)
+    except BadSignature:
+        return False
+    return isinstance(nonce, str) and hmac.compare_digest(nonce, cookie_nonce)
 
 
 @router.get("/callback")
-async def github_callback(code: str, state: str, db: Session = Depends(get_db)):
+async def github_callback(
+    state: str,
+    code: str | None = None,
+    error: str | None = None,
+    oauth_state: str | None = Cookie(default=None),
+    db: Session = Depends(get_db),
+):
     """Exchange the GitHub callback code for an access token and create a session."""
-    # Validate state to prevent CSRF
-    try:
-        _signer().loads(state, max_age=300)
-    except BadSignature:
-        raise HTTPException(status_code=400, detail="Invalid or expired state parameter")
+    if not _state_matches(state, oauth_state):
+        raise HTTPException(
+            status_code=400,
+            detail="Sign-in link is invalid or expired. Start again from the WorkLog home page.",
+        )
+    if error or not code:
+        # e.g. the user clicked Cancel on GitHub (error=access_denied)
+        response = RedirectResponse(url="/")
+        response.delete_cookie(OAUTH_STATE_COOKIE, path="/auth")
+        return response
 
     # Exchange code for access token
     async with httpx.AsyncClient() as client:
@@ -256,11 +329,19 @@ async def github_callback(code: str, state: str, db: Session = Depends(get_db)):
 
     # Issue a signed session cookie and redirect to home
     response = RedirectResponse(url="/")
-    response.set_cookie(
-        key=SESSION_COOKIE,
-        value=create_session_cookie(user.id),
-        httponly=True,
-        samesite="lax",
-        max_age=SESSION_MAX_AGE,
-    )
+    set_session_cookie(response, user.id)
+    response.delete_cookie(OAUTH_STATE_COOKIE, path="/auth")
+    return response
+
+
+@router.post("/logout")
+async def logout():
+    """End this browser's session.
+
+    GitHub tokens are kept, so the nightly sync keeps running. (POST so a
+    link on another site can't sign people out; SameSite=Lax cookies aren't
+    sent on cross-site POSTs.)
+    """
+    response = RedirectResponse(url="/", status_code=303)
+    clear_session_cookie(response)
     return response

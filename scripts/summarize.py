@@ -166,18 +166,145 @@ def build_prompt(item_obj, item_type="pr"):
     return prompt
 
 
-def call_anthropic(client, prompt, model="claude-haiku-4-5", max_tokens=512):
+def is_local_client(client) -> bool:
+    return hasattr(client, "worklog_local_model")
+
+
+def call_anthropic(client, prompt, model="claude-haiku-5-5", max_tokens=512, json_schema=None, effort=None):
+    """Send one user prompt and return the response.
+
+    json_schema / effort go in output_config for the Claude API: the schema
+    guarantees the reply is valid JSON matching it, and effort controls how
+    much the model thinks (thinking is billed as output). Local servers such
+    as LM Studio may not support output_config, so for them both are left
+    out and the prompt alone asks for JSON (parse_llm_response copes).
+    """
+    local = is_local_client(client)
     # A local client (see load_anthropic_client) carries its own model name.
     model = getattr(client, "worklog_local_model", None) or model
+    kwargs = {}
+    if not local:
+        output_config = {}
+        if effort:
+            output_config["effort"] = effort
+        if json_schema:
+            output_config["format"] = {"type": "json_schema", "schema": json_schema}
+        if output_config:
+            kwargs["output_config"] = output_config
     try:
-        resp = client.messages.create(
+        return client.messages.create(
             max_tokens=max_tokens,
             messages=[{"role": "user", "content": prompt}],
             model=model,
+            **kwargs,
         )
-        return resp
     except Exception as e:
         raise RuntimeError(f"Anthropic API call failed: {e}") from e
+
+
+# --- PR facts ---------------------------------------------------------------
+# Each merged PR is turned into structured facts once. They're the raw
+# material for tailored resume bullets (which pick and combine PRs for a
+# role), so the extraction states only what the PR data supports.
+# Bump FACTS_VERSION when the prompt or schema changes in a way that should
+# re-extract existing PRs; sync re-processes rows with an older version.
+FACTS_VERSION = 1
+
+WORK_TYPES = ["feature", "bugfix", "performance", "refactor", "infrastructure", "integration",
+              "security", "testing", "docs", "other"]
+AREAS = ["backend", "frontend", "infrastructure", "data", "mobile", "security", "testing", "docs", "tooling"]
+
+FACTS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string"},
+        "what": {"type": "string"},
+        "work_type": {"type": "string", "enum": WORK_TYPES},
+        "areas": {"type": "array", "items": {"type": "string", "enum": AREAS}},
+        "technologies": {"type": "array", "items": {"type": "string"}},
+        "scale": {"type": "string"},
+        "impact": {"type": "string"},
+        "one_liner": {"type": "string"},
+        "is_resume_worthy": {"type": "boolean"},
+        "tip": {"type": "string"},
+    },
+    "required": ["summary", "what", "work_type", "areas", "technologies", "scale", "impact",
+                 "one_liner", "is_resume_worthy", "tip"],
+    "additionalProperties": False,
+}
+
+FACTS_INSTRUCTIONS = """You are extracting facts about one merged pull request so they can later be turned into resume bullets for a software engineer. Be accurate rather than impressive.
+
+Rules:
+- Use only what the PR data supports. Never invent numbers, metrics, users, or outcomes.
+- "scale" and "impact" must be empty strings unless the data states them (e.g. "110,000 leads", "load time from 10 min to 20 s").
+- Write in plain past tense without "I" (e.g. "Added ...", "Fixed ...").
+
+Return a JSON object with:
+- summary: one sentence (max ~30 words) describing the work, suitable to show the engineer.
+- what: 1-2 sentences on what was built or changed and why, including notable technical approach.
+- work_type: the single best category: """ + ", ".join(WORK_TYPES) + """.
+- areas: the parts of the stack involved, from: """ + ", ".join(AREAS) + """.
+- technologies: languages, frameworks, services, and tools clearly involved (e.g. "FastAPI", "PostgreSQL", "GitHub Actions"); no generic words like "code".
+- scale: size stated in the data (data volume, users, requests, files), or "".
+- impact: outcome stated in the data (performance, reliability, cost, user-facing effect), or "".
+- one_liner: under 20 words, dense with keywords, for quickly matching this PR to a job description.
+- is_resume_worthy: true if a hiring manager would care (real feature, fix, or improvement); false for trivial changes such as typos, version bumps, or formatting.
+- tip: one short question asking the engineer for the single most useful missing fact (impact, scale, numbers, who it helped) that would make this work stand out; "" if nothing important is missing."""
+
+
+def build_facts_prompt(pr_info) -> str:
+    data_section = _build_data_section(pr_info, "pr")
+    return (
+        f"{FACTS_INSTRUCTIONS}\n\nPR DATA:\n{json.dumps(data_section, indent=2, default=str)}\n\n"
+        "Respond with the JSON object only."
+    )
+
+
+def _clean_str(value, limit: int) -> str:
+    return value.strip()[:limit] if isinstance(value, str) else ""
+
+
+def _clean_list(value, limit: int, allowed=None) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    out = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        item = item.strip()[:60]
+        if allowed is not None:
+            item = item.lower()
+            if item not in allowed:
+                continue
+        if item not in out:
+            out.append(item)
+    return out[:limit]
+
+
+def normalize_facts(raw: dict) -> dict:
+    """Coerce a model reply into the facts shape.
+
+    The Claude API's structured output already guarantees the schema, but
+    local models only follow the prompt, so every field is checked, bounded,
+    and defaulted here. Older replies with "notes" instead of "tip" work too.
+    """
+    raw = raw if isinstance(raw, dict) else {}
+    work_type = _clean_str(raw.get("work_type"), 40).lower()
+    tip = raw.get("tip") if isinstance(raw.get("tip"), str) and raw.get("tip").strip() else raw.get("notes")
+    summary = _clean_str(raw.get("summary"), 400)
+    return {
+        "summary": summary,
+        "what": _clean_str(raw.get("what"), 600) or summary,
+        "work_type": work_type if work_type in WORK_TYPES else "other",
+        "areas": _clean_list(raw.get("areas"), 5, allowed=AREAS),
+        "technologies": _clean_list(raw.get("technologies"), 12),
+        "scale": _clean_str(raw.get("scale"), 200),
+        "impact": _clean_str(raw.get("impact"), 300),
+        "one_liner": _clean_str(raw.get("one_liner"), 200) or summary[:200],
+        "is_resume_worthy": raw.get("is_resume_worthy") is True,
+        "tip": _clean_str(tip, 300),
+    }
 
 
 def determine_item_type(item_obj):
@@ -202,7 +329,9 @@ def determine_item_type(item_obj):
 def parse_llm_response(resp) -> dict:
     """Parse LLM response into a summary dict, handling various response formats."""
     if hasattr(resp, "content") and isinstance(resp.content, list) and len(resp.content) > 0:
-        text = resp.content[0].text
+        # With thinking on (the default on current models), thinking blocks
+        # come before the answer, so take the first text block.
+        text = next((b.text for b in resp.content if getattr(b, "type", "text") == "text"), "")
     elif isinstance(resp, str):
         text = resp
     else:

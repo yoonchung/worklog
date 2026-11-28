@@ -71,7 +71,7 @@ def pipeline(monkeypatch):
 
     monkeypatch.setattr(sync, "fetch_merged_pull_requests", lambda *a, **k: list(state["prs"]))
     monkeypatch.setattr(sync, "extract_pr_evaluation_data", lambda pr: {"pr_number": pr.number})
-    monkeypatch.setattr(sync, "build_prompt", lambda info, item_type="pr": "p")
+    monkeypatch.setattr(sync, "build_facts_prompt", lambda info: "p")
     monkeypatch.setattr(sync, "load_anthropic_client", fake_load)
     monkeypatch.setattr(sync, "call_anthropic", lambda *a, **k: {"summary": "did it", "is_resume_worthy": True})
     monkeypatch.setattr(sync, "parse_llm_response", lambda r: dict(r))

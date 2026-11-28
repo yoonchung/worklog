@@ -212,6 +212,35 @@ def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE, httponly=True, secure=COOKIE_SECURE, samesite="lax")
 
 
+def revoke_github_authorization(access_token: str) -> bool:
+    """Revoke WorkLog's authorization for this GitHub user.
+
+    DELETE /applications/{client_id}/grant invalidates every token GitHub
+    issued to WorkLog for the user and removes the authorization, so the user
+    would have to approve WorkLog again to use it. It does not uninstall the
+    GitHub App from their repositories; that needs the App's private key,
+    which WorkLog doesn't use, so users are pointed to GitHub's settings.
+
+    Returns True if GitHub confirmed (204) or the grant was already gone (404).
+    """
+    try:
+        resp = httpx.request(
+            "DELETE",
+            f"https://api.github.com/applications/{GITHUB_CLIENT_ID}/grant",
+            auth=(GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET),
+            json={"access_token": access_token},
+            headers={"Accept": "application/vnd.github+json"},
+            timeout=10.0,
+        )
+    except httpx.HTTPError as e:
+        logger.warning("Revoking GitHub authorization failed: %s", e)
+        return False
+    if resp.status_code in (204, 404):
+        return True
+    logger.warning("Revoking GitHub authorization failed: HTTP %d", resp.status_code)
+    return False
+
+
 @router.get("/github")
 async def github_login():
     """Redirect the user to GitHub to authorize the WorkLog GitHub App."""

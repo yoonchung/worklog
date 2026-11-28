@@ -41,6 +41,7 @@
     .faq summary { font-weight: 600; cursor: pointer; font-size: 17px; }
     .faq details p { color: var(--muted); margin: 10px 0 0; }
     .final { text-align: center; padding-top: 24px; }
+    .notice { margin-top: 24px; padding: 14px 18px; border: 1px solid var(--accent); border-radius: 8px; background: var(--bg-soft); }
     @media (max-width: 760px) {
       .hero { padding: 48px 0 36px; }
       .hero h1 { font-size: 34px; }
@@ -55,6 +56,13 @@
 {% set github_icon %}<svg height="18" viewBox="0 0 16 16" width="18" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13 -.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82 .64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>{% endset %}
 
 <main>
+  {% if account_deleted %}
+  <div class="wrap"><div class="notice" role="status">
+    <strong>Your WorkLog account has been deleted</strong>, along with your repositories, summaries, and notes.
+    {% if revoke_failed %}WorkLog couldn't confirm that GitHub revoked its authorization, so please remove it yourself in <a href="https://github.com/settings/apps/authorizations">GitHub settings</a>.{% endif %}
+    To remove the app from your repositories, uninstall it in <a href="https://github.com/settings/installations">GitHub settings → Applications</a>.
+  </div></div>
+  {% endif %}
   <div class="wrap hero">
     <h1>Your merged PRs, turned into resume bullets.</h1>
     <p class="lead">WorkLog reads the pull requests you've merged on GitHub and writes a one-line summary of each, so review season or a job search doesn't start with digging through two years of history.</p>
@@ -137,7 +145,7 @@
           </ul>
         </div>
       </div>
-      <p class="access-note">Summaries are written by Anthropic's Claude through its API. Disconnect a repository to delete its summaries from WorkLog, or uninstall the app on GitHub to cut off access entirely. Details are in the <a href="/privacy">privacy policy</a>.</p>
+      <p class="access-note">Summaries are written by Anthropic's Claude through its API. Disconnect a repository to delete its summaries, delete your account to remove everything, or uninstall the app on GitHub to cut off access entirely. Details are in the <a href="/privacy">privacy policy</a>.</p>
     </div>
   </section>
 
@@ -171,7 +179,7 @@
         </details>
         <details>
           <summary>How do I delete my data?</summary>
-          <p>Disconnecting a repository deletes its pull requests and summaries from WorkLog. To delete your whole account, <a href="{{ contact_href }}">get in touch</a>; self-serve account deletion is coming.</p>
+          <p>Disconnecting a repository deletes its pull requests and summaries from WorkLog. To delete everything, use <strong>Delete account</strong> on the Account page: it removes all your data and revokes WorkLog's authorization on GitHub.</p>
         </details>
       </div>
     </div>

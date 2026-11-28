@@ -159,3 +159,17 @@ def test_notes_patch_saves_user_notes(client, db, user):
     assert resp.status_code == 200
     db.expire_all()
     assert db.get(Summary, sid).user_notes == "Cut load time 10x"
+
+
+def test_summary_card_shows_extracted_facts(client, db, user):
+    add_summary(db, user, number=1)
+    s = db.query(Summary).one()
+    s.facts = {"work_type": "performance", "technologies": ["FastAPI", "Redis"], "impact": "Load time 10 min to 20 s", "scale": ""}
+    db.commit()
+
+    html = client.get("/summaries").text
+
+    assert '<span class="chip chip-type">performance</span>' in html
+    assert '<span class="chip">FastAPI</span><span class="chip">Redis</span>' in html
+    assert "<strong>Impact:</strong> Load time 10 min to 20 s" in html
+    assert "<strong>Scale:</strong>" not in html

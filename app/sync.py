@@ -11,15 +11,26 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 from fetch import extract_pr_evaluation_data, fetch_merged_pull_requests, raw_pr_data
-from summarize import build_prompt, call_anthropic, load_anthropic_client, parse_llm_response
+from summarize import (
+    FACTS_SCHEMA,
+    FACTS_VERSION,
+    build_facts_prompt,
+    call_anthropic,
+    load_anthropic_client,
+    normalize_facts,
+    parse_llm_response,
+)
 
 from app.models import PullRequest, Summary
 from app.models.repository import Repository
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "claude-haiku-4-5"
-DEFAULT_MAX_TOKENS = 512
+# Fact extraction is high-volume and simple: the cheapest current model at
+# low effort. max_tokens leaves room for (low-effort) thinking plus the JSON.
+DEFAULT_MODEL = "claude-haiku-5-5"
+DEFAULT_MAX_TOKENS = 2048
+EXTRACTION_EFFORT = "low"
 SYNC_COOLDOWN_SECONDS = 3600  # 1 hour
 
 
@@ -73,6 +84,8 @@ def _save_pr_and_summary(session: Session, repo_id: int, pr_obj, pr_info: dict, 
         # re-sync must not overwrite the stars and notes they have edited.
         summary.summary_text = summary_dict.get("summary", "")
         summary.ai_tip = _tip(summary_dict)
+        summary.facts = summary_dict.get("facts")
+        summary.facts_version = FACTS_VERSION if summary_dict.get("facts") else None
         summary.generated_at = datetime.now(UTC)
     else:
         # On first creation the model's verdict is a starting suggestion the
@@ -82,6 +95,8 @@ def _save_pr_and_summary(session: Session, repo_id: int, pr_obj, pr_info: dict, 
             summary_text=summary_dict.get("summary", ""),
             is_resume_worthy=summary_dict.get("is_resume_worthy", False),
             ai_tip=_tip(summary_dict),
+            facts=summary_dict.get("facts"),
+            facts_version=FACTS_VERSION if summary_dict.get("facts") else None,
             user_notes=None,
             generated_at=datetime.now(UTC),
         )
@@ -90,10 +105,15 @@ def _save_pr_and_summary(session: Session, repo_id: int, pr_obj, pr_info: dict, 
 
 
 def _already_summarized_pr_numbers(session: Session, repo_id: int) -> set[int]:
+    """PRs whose summary has facts from the current extraction version.
+
+    Summaries from before facts existed (or from an older FACTS_VERSION) are
+    not counted, so the next sync re-extracts them; that refresh keeps the
+    user's stars and notes (see _save_pr_and_summary)."""
     rows = (
         session.query(PullRequest.github_pr_number)
         .join(Summary, Summary.pull_request_id == PullRequest.id)
-        .filter(PullRequest.repo_id == repo_id)
+        .filter(PullRequest.repo_id == repo_id, Summary.facts_version == FACTS_VERSION)
         .distinct()
         .all()
     )
@@ -139,8 +159,15 @@ def run_sync(
     for pr in pending:
         try:
             pr_info = extract_pr_evaluation_data(pr)
-            prompt = build_prompt(pr_info, item_type="pr")
-            resp = call_anthropic(client, prompt, model=DEFAULT_MODEL, max_tokens=DEFAULT_MAX_TOKENS)
+            prompt = build_facts_prompt(pr_info)
+            resp = call_anthropic(
+                client,
+                prompt,
+                model=DEFAULT_MODEL,
+                max_tokens=DEFAULT_MAX_TOKENS,
+                json_schema=FACTS_SCHEMA,
+                effort=EXTRACTION_EFFORT,
+            )
         except Exception as e:
             logger.error("Failed to summarize PR #%d: %s", pr.number, e)
             skipped += 1
@@ -148,7 +175,13 @@ def run_sync(
                 on_progress(saved, skipped, len(pending))
             continue
 
-        summary_dict = parse_llm_response(resp)
+        facts = normalize_facts(parse_llm_response(resp))
+        summary_dict = {
+            "summary": facts["summary"],
+            "tip": facts["tip"],
+            "is_resume_worthy": facts["is_resume_worthy"],
+            "facts": facts,
+        }
         try:
             with session.begin_nested():
                 _save_pr_and_summary(session, repo.id, pr, pr_info, summary_dict)

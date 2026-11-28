@@ -65,13 +65,13 @@ def stub_pipeline(monkeypatch):
         calls["extracted"].append(pr.number)
         return {"pr_number": pr.number, "commit_messages": ["c"]}
 
-    def fake_llm(client, prompt, model=None, max_tokens=None):
+    def fake_llm(client, prompt, model=None, max_tokens=None, **kwargs):
         calls["llm"] += 1
         return state["llm_result"]
 
     monkeypatch.setattr(sync, "fetch_merged_pull_requests", fake_fetch)
     monkeypatch.setattr(sync, "extract_pr_evaluation_data", fake_extract)
-    monkeypatch.setattr(sync, "build_prompt", lambda info, item_type="pr": "prompt")
+    monkeypatch.setattr(sync, "build_facts_prompt", lambda info: "prompt")
     monkeypatch.setattr(sync, "load_anthropic_client", lambda: object())
     monkeypatch.setattr(sync, "call_anthropic", fake_llm)
     monkeypatch.setattr(sync, "parse_llm_response", lambda resp: dict(resp))
@@ -161,7 +161,7 @@ def test_failed_pr_is_retried_next_sync(session, repo, stub_pipeline, monkeypatc
     calls, state = stub_pipeline
     state["prs"] = [make_pr(1), make_pr(2)]
 
-    def flaky(client, prompt, model=None, max_tokens=None):
+    def flaky(client, prompt, model=None, max_tokens=None, **kwargs):
         calls["llm"] += 1
         if calls["llm"] == 2:
             raise RuntimeError("API down")

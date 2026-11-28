@@ -27,6 +27,10 @@
     .ai-tip-label { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--warn); background: var(--warn-soft); border-radius: 4px; padding: 0 6px; margin-right: 4px; }
     .save-status { font-size: 13px; color: var(--accent); min-height: 18px; margin-top: 4px; }
     .hidden { display: none; }
+    .facts { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+    .chip { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--bg-soft); border: 1px solid var(--border-soft); color: var(--muted); }
+    .chip-type { color: var(--text); font-weight: 600; text-transform: capitalize; }
+    .facts-line { font-size: 13px; color: var(--muted); margin: -4px 0 12px; }
   </style>
 {% endblock %}
 
@@ -80,6 +84,19 @@
     </div>
 
     <div class="summary-text">{{ s.summary_text }}</div>
+
+    {% if s.facts %}
+    <div class="facts">
+      {% if s.facts.work_type and s.facts.work_type != "other" %}<span class="chip chip-type">{{ s.facts.work_type }}</span>{% endif %}
+      {% for t in s.facts.technologies or [] %}<span class="chip">{{ t }}</span>{% endfor %}
+    </div>
+    {% if s.facts.scale or s.facts.impact %}
+    <p class="facts-line">
+      {% if s.facts.impact %}<strong>Impact:</strong> {{ s.facts.impact }}{% endif %}
+      {% if s.facts.scale %}{% if s.facts.impact %} · {% endif %}<strong>Scale:</strong> {{ s.facts.scale }}{% endif %}
+    </p>
+    {% endif %}
+    {% endif %}
 
     {% if s.ai_tip %}
     <p class="ai-tip"><span class="ai-tip-label">AI tip</span> {{ s.ai_tip }}</p>

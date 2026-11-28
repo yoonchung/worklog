@@ -142,6 +142,7 @@ def test_write_prompt_rules_and_data():
     assert "- FastAPI services\n- Testing" in p and '"requirement"' in p
     assert "Never write two bullets about the same piece of work" in p and "implementation trivia" in p
     assert "Never stretch a bullet to cover a requirement" in p
+    assert "can't be shown by code alone" in p and "Don't inflate scope" in p
     assert "Never invent numbers" in p and "more specific than the PR data" in p
     assert '"[X%]"' in p
     assert "PR id=7 (me/proj #7" in p and "impact: Load time 10 min to 20 s" in p

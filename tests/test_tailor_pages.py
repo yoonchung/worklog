@@ -172,7 +172,7 @@ def test_version_page_while_running_polls(client, db, user):
     v = add_version(db, user, status="running")
     html = client.get(f"/tailor/{v.id}").text
     assert "Picking your most relevant PRs" in html and f'fetch("/tailor/{v.id}/status")' in html
-    assert "Regenerate" not in html
+    assert f'action="/tailor/{v.id}/regenerate"' not in html  # no regenerating while writing
 
 
 def test_version_page_error_shows_reason(client, db, user):
@@ -317,10 +317,128 @@ def test_version_page_shows_requirement_coverage(client, db, user):
     assert "What the role asks for" in html and "1 of 3 covered by your PRs" in html
     assert "bullet 1, 2" in html
     assert html.count("no evidence in your PRs") == 2
-    assert '<div class="req-tag">React frontend</div>' in html
+    assert '<span class="req-tag">React frontend</span>' in html
 
 
 def test_version_without_requirements_has_no_coverage_box(client, db, user):
     pr, _ = add_pr(db, user, 7)
     v = add_version(db, user, bullets=[("x", [pr.id], [])])
     assert "What the role asks for" not in client.get(f"/tailor/{v.id}").text
+
+
+
+# --- step 3: editing bullets ------------------------------------------------------------
+
+
+def test_edit_bullet_saves_and_clears_number_check(client, db, user):
+    pr, _ = add_pr(db, user, 7)
+    v = add_version(db, user, bullets=[("Fixed 504 errors", [pr.id], ["504"])])
+    bid = v.bullets[0].id
+
+    resp = client.patch(f"/tailor/{v.id}/bullets/{bid}", json={"text": "  Cut sync time   from 9 min to 40 s  "})
+
+    assert resp.status_code == 200
+    assert resp.json() == {"id": bid, "text": "Cut sync time from 9 min to 40 s", "edited": True, "unverified": []}
+    db.expire_all()
+    b = db.get(ResumeBullet, bid)
+    assert b.text == "Cut sync time from 9 min to 40 s" and b.original_text == "Fixed 504 errors"
+
+
+def test_reset_restores_ai_text_and_rechecks_numbers(client, db, user):
+    pr, _ = add_pr(db, user, 7)
+    v = add_version(db, user, bullets=[("Fixed 504 errors", [pr.id], ["504"])])
+    bid = v.bullets[0].id
+    client.patch(f"/tailor/{v.id}/bullets/{bid}", json={"text": "My own words"})
+
+    resp = client.post(f"/tailor/{v.id}/bullets/{bid}/reset")
+
+    assert resp.json() == {"id": bid, "text": "Fixed 504 errors", "edited": False, "unverified": ["504"]}
+
+
+def test_editing_back_to_original_counts_as_unedited(client, db, user):
+    pr, _ = add_pr(db, user, 7)
+    v = add_version(db, user, bullets=[("Built thing 7", [pr.id], [])])
+    bid = v.bullets[0].id
+    client.patch(f"/tailor/{v.id}/bullets/{bid}", json={"text": "Changed"})
+    assert client.patch(f"/tailor/{v.id}/bullets/{bid}", json={"text": "Built thing 7"}).json()["edited"] is False
+
+
+@pytest.mark.parametrize("payload", [{"text": ""}, {"text": "   "}, {"text": "x" * 401}, {}])
+def test_edit_rejects_empty_or_too_long(client, db, user, payload):
+    pr, _ = add_pr(db, user, 7)
+    v = add_version(db, user, bullets=[("Built thing 7", [pr.id], [])])
+    assert client.patch(f"/tailor/{v.id}/bullets/{v.bullets[0].id}", json=payload).status_code == 422
+    db.expire_all()
+    assert db.get(ResumeBullet, v.bullets[0].id).text == "Built thing 7"
+
+
+def test_delete_bullet(client, db, user):
+    pr, _ = add_pr(db, user, 7)
+    v = add_version(db, user, bullets=[("one", [pr.id], []), ("two", [pr.id], [])])
+    first = v.bullets[0].id
+    assert client.delete(f"/tailor/{v.id}/bullets/{first}").json() == {"deleted": first}
+    db.expire_all()
+    assert [b.text for b in db.get(ResumeVersion, v.id).bullets] == ["two"]
+
+
+def test_bullet_endpoints_check_ownership_and_running(client, db, user):
+    pr, _ = add_pr(db, user, 7)
+    mine = add_version(db, user, bullets=[("mine", [pr.id], [])])
+    other = User(github_id=2, github_username="other", access_token="x")
+    db.add(other)
+    db.commit()
+    theirs = add_version(db, other, bullets=[("theirs", [], [])])
+    tid = theirs.bullets[0].id
+    assert client.patch(f"/tailor/{theirs.id}/bullets/{tid}", json={"text": "hacked"}).status_code == 404
+    assert client.delete(f"/tailor/{theirs.id}/bullets/{tid}").status_code == 404
+    # a bullet id from another version, under my version's URL
+    assert client.patch(f"/tailor/{mine.id}/bullets/{tid}", json={"text": "hacked"}).status_code == 404
+    mine.status = "running"
+    db.commit()
+    assert client.patch(f"/tailor/{mine.id}/bullets/{mine.bullets[0].id}", json={"text": "x"}).status_code == 409
+
+
+def test_version_page_has_editing_controls_and_edited_state(client, db, user):
+    pr, _ = add_pr(db, user, 7)
+    v = add_version(db, user, bullets=[("Built thing 7", [pr.id], [])])
+    client.patch(f"/tailor/{v.id}/bullets/{v.bullets[0].id}", json={"text": "Edited by me"})
+    html = client.get(f"/tailor/{v.id}").text
+    assert f"startEdit({v.bullets[0].id})" in html and f"deleteBullet({v.bullets[0].id})" in html
+    assert "Reset to AI version" in html and 'data-edited="1"' in html  # regenerate warns before replacing edits
+
+
+def test_job_description_shown_at_top(client, db, user):
+    v = add_version(db, user, preset=None, jd="Senior Fullstack Engineer at Headway\nReact, FastAPI, Postgres")
+    html = client.get(f"/tailor/{v.id}").text
+    assert html.index("Job description") < html.index("What the role asks for") if "What the role asks for" in html else True
+    assert "Senior Fullstack Engineer at Headway" in html and "Show the full job description" in html
+
+
+def test_preset_role_description_shown_at_top(client, db, user):
+    v = add_version(db, user, preset="frontend")
+    html = client.get(f"/tailor/{v.id}").text
+    assert "Frontend: Frontend engineer: user interfaces" in html
+
+
+def test_strengthen_panel_lists_unanswered_tips_for_used_prs(client, db, user):
+    used, s_used = add_pr(db, user, 7)
+    answered, s_answered = add_pr(db, user, 8, notes="Cut costs 30%", saved=True)
+    unused, s_unused = add_pr(db, user, 9)
+    for s in (s_used, s_answered, s_unused):
+        s.ai_tip = f"How many users did PR {s.pull_request.github_pr_number} help?"
+    db.commit()
+    v = add_version(db, user, bullets=[("a", [used.id, answered.id], [])])
+
+    html = client.get(f"/tailor/{v.id}").text
+
+    assert "Make these bullets stronger" in html
+    assert "How many users did PR 7 help?" in html
+    assert "PR 8 help" not in html  # already answered
+    assert "PR 9 help" not in html  # not used in this version
+    assert f'data-summary="{s_used.id}"' in html and "Regenerate with my answers" in html
+
+
+def test_no_strengthen_panel_without_open_questions(client, db, user):
+    pr, _ = add_pr(db, user, 7)
+    v = add_version(db, user, bullets=[("a", [pr.id], [])])
+    assert "<h2>Make these bullets stronger</h2>" not in client.get(f"/tailor/{v.id}").text

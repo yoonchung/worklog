@@ -121,3 +121,41 @@ def test_export_lists_starred_bullets(client, db, user):
     html = client.get("/export").text
     assert "did 1" in html and "did 2" not in html
     assert 'id="polishBtn"' in html and 'id="polishError"' in html
+
+
+def test_summaries_ordered_by_merge_date_newest_first(client, db, user):
+    # saved in this order on purpose: DB order != merge order
+    add_summary(db, user, number=19, merged=datetime(2026, 11, 27, tzinfo=UTC))
+    add_summary(db, user, number=18, merged=datetime(2026, 10, 5, tzinfo=UTC))
+    add_summary(db, user, number=26, merged=datetime(2026, 11, 28, tzinfo=UTC))
+    html = client.get("/summaries").text
+    positions = [html.index(f"/pull/{n}\"") for n in (26, 19, 18)]
+    assert positions == sorted(positions)
+
+
+def test_summary_shows_ai_tip_separately_and_notes_autosave(client, db, user):
+    add_summary(db, user, number=1)
+    s = db.query(Summary).one()
+    s.ai_tip = "What scale did this handle?"
+    db.commit()
+
+    html = client.get("/summaries").text
+
+    assert '<span class="ai-tip-label">AI tip</span> What scale did this handle?' in html
+    assert "Your notes" in html
+    assert "Save</button>" not in html  # autosave; no Save button
+    assert 'data-id="' in html
+
+
+def test_summary_without_tip_shows_no_tip(client, db, user):
+    add_summary(db, user, number=1)
+    assert '<span class="ai-tip-label">' not in client.get("/summaries").text
+
+
+def test_notes_patch_saves_user_notes(client, db, user):
+    add_summary(db, user, number=1)
+    sid = db.query(Summary).one().id
+    resp = client.patch(f"/summaries/{sid}", json={"user_notes": "Cut load time 10x"})
+    assert resp.status_code == 200
+    db.expire_all()
+    assert db.get(Summary, sid).user_notes == "Cut load time 10x"

@@ -136,7 +136,8 @@ def build_prompt(item_obj, item_type="pr"):
             "- resume_bullet: a one-line bullet describing the result\n"
             "- is_resume_worthy: true or false\n"
             "- technical_points: array of short technical bullet points\n"
-            "- notes: optional brief notes or follow-ups for improvement with examples\n"
+            "- tip: one short question asking for the single most useful fact missing from the data "
+            "(e.g. impact, scale, or numbers) that would make the bullet stronger; empty string if nothing important is missing\n"
             "- confidence_score: float 0.0-1.0"
         )
     else:
@@ -152,7 +153,8 @@ def build_prompt(item_obj, item_type="pr"):
             "- resume_bullet: a one-line bullet describing the result\n"
             "- is_resume_worthy: true or false\n"
             "- technical_points: array of short technical bullet points\n"
-            "- notes: optional brief notes or follow-ups for improvement with examples\n"
+            "- tip: one short question asking for the single most useful fact missing from the data "
+            "(e.g. impact, scale, or numbers) that would make the bullet stronger; empty string if nothing important is missing\n"
             "- confidence_score: float 0.0-1.0"
         )
 

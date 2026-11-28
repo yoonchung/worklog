@@ -35,6 +35,12 @@ def seconds_until_sync_allowed(repo: Repository) -> int | None:
     return int(remaining) if remaining > 0 else None
 
 
+def _tip(summary_dict: dict) -> str | None:
+    """The model's tip: "tip" in the current prompt, "notes" in the old one."""
+    tip = summary_dict.get("tip") or summary_dict.get("notes")
+    return tip.strip() or None if isinstance(tip, str) else None
+
+
 def _save_pr_and_summary(session: Session, repo_id: int, pr_obj, pr_info: dict, summary_dict: dict):
     raw = raw_pr_data(pr_obj)
     if raw is None:
@@ -62,19 +68,21 @@ def _save_pr_and_summary(session: Session, repo_id: int, pr_obj, pr_info: dict, 
 
     summary = session.query(Summary).filter_by(pull_request_id=pr.id).first()
     if summary:
-        # Refresh only the generated text. is_resume_worthy and user_notes
-        # belong to the user once a summary exists, so a re-sync must not
-        # overwrite the stars and notes they have edited.
+        # Refresh only what the model owns (text and tip). is_resume_worthy
+        # and user_notes belong to the user once a summary exists, so a
+        # re-sync must not overwrite the stars and notes they have edited.
         summary.summary_text = summary_dict.get("summary", "")
+        summary.ai_tip = _tip(summary_dict)
         summary.generated_at = datetime.now(UTC)
     else:
-        # On first creation the model's verdict and notes are starting
-        # suggestions that the user can then change.
+        # On first creation the model's verdict is a starting suggestion the
+        # user can change. Its tip goes to ai_tip; user_notes starts empty.
         summary = Summary(
             pull_request_id=pr.id,
             summary_text=summary_dict.get("summary", ""),
             is_resume_worthy=summary_dict.get("is_resume_worthy", False),
-            user_notes=summary_dict.get("notes", ""),
+            ai_tip=_tip(summary_dict),
+            user_notes=None,
             generated_at=datetime.now(UTC),
         )
         session.add(summary)

@@ -22,7 +22,9 @@
     details.notes summary::-webkit-details-marker { display: none; }
     details.notes summary::before { content: "▸ "; }
     details.notes[open] summary::before { content: "▾ "; }
-    .notes-row { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
+    .notes-input { margin-top: 8px; }
+    .ai-tip { margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
+    .ai-tip-label { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--warn); background: var(--warn-soft); border-radius: 4px; padding: 0 6px; margin-right: 4px; }
     .save-status { font-size: 13px; color: var(--accent); min-height: 18px; margin-top: 4px; }
     .hidden { display: none; }
   </style>
@@ -79,18 +81,20 @@
 
     <div class="summary-text">{{ s.summary_text }}</div>
 
+    {% if s.ai_tip %}
+    <p class="ai-tip"><span class="ai-tip-label">AI tip</span> {{ s.ai_tip }}</p>
+    {% endif %}
+
     <details class="notes"{% if s.user_notes %} open{% endif %}>
-      <summary>Notes</summary>
-      <div class="notes-row">
-        <textarea
-          class="notes-input"
-          id="notes-{{ s.id }}"
-          rows="2"
-          placeholder="Add context that GitHub doesn't capture…"
-        >{{ s.user_notes or "" }}</textarea>
-        <button class="btn btn-sm" onclick="saveNotes({{ s.id }})">Save</button>
-      </div>
-      <div class="save-status" id="status-{{ s.id }}"></div>
+      <summary>Your notes</summary>
+      <textarea
+        class="notes-input"
+        id="notes-{{ s.id }}"
+        rows="2"
+        data-id="{{ s.id }}"
+        placeholder="{{ 'Answer the tip, or add context GitHub doesn’t have: impact, numbers, who it helped…' if s.ai_tip else 'Add context GitHub doesn’t have: impact, numbers, who it helped…' }}"
+      >{{ s.user_notes or "" }}</textarea>
+      <div class="save-status" id="status-{{ s.id }}" aria-live="polite"></div>
     </details>
   </div>
   {% endfor %}
@@ -142,18 +146,38 @@
       }
     }
 
+    // Notes save automatically: shortly after typing stops, and when the box loses focus.
+    const SAVE_DELAY_MS = 800;
+    const timers = {};
+    const saved = {};
+
     async function saveNotes(id) {
+      clearTimeout(timers[id]);
       const notes = document.getElementById(`notes-${id}`).value;
+      if (saved[id] === notes) return;
       const status = document.getElementById(`status-${id}`);
+      status.style.color = "var(--muted)";
+      status.textContent = "Saving…";
       try {
         await patch(id, { user_notes: notes });
+        saved[id] = notes;
         status.style.color = "var(--accent)";
         status.textContent = "Saved";
-        setTimeout(() => (status.textContent = ""), 2000);
+        setTimeout(() => { if (status.textContent === "Saved") status.textContent = ""; }, 2000);
       } catch {
-        status.textContent = "Error saving";
         status.style.color = "var(--danger)";
+        status.textContent = "Couldn't save. Your text is still here; try again.";
       }
     }
+
+    document.querySelectorAll(".notes-input").forEach(box => {
+      const id = box.dataset.id;
+      saved[id] = box.value;
+      box.addEventListener("input", () => {
+        clearTimeout(timers[id]);
+        timers[id] = setTimeout(() => saveNotes(id), SAVE_DELAY_MS);
+      });
+      box.addEventListener("blur", () => saveNotes(id));
+    });
   </script>
 {% endblock %}

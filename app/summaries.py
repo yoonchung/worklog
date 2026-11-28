@@ -27,8 +27,9 @@ async def list_summaries(
         .options(
             joinedload(Summary.pull_request).joinedload(PullRequest.repository)
         )
-        # .order_by(Summary.generated_at.desc())
-        .order_by(Summary.pull_request_id.desc())
+        # Newest work first. PRs with no merge date (shouldn't happen for
+        # merged PRs) go last; PR number breaks ties.
+        .order_by(PullRequest.merged_at.desc().nulls_last(), PullRequest.github_pr_number.desc())
         .all()
     )
     return templates.TemplateResponse(

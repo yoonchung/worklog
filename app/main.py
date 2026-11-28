@@ -1,4 +1,5 @@
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
@@ -61,6 +62,23 @@ async def unauthorized_handler(request: Request, exc):
     return RedirectResponse(url="/auth/github")
 
 
+# Shown as "Last updated" on the privacy policy and terms; change it whenever
+# either document changes.
+LEGAL_UPDATED = "November 27, 2026"
+CONTACT_EMAIL = os.environ.get("CONTACT_EMAIL", "").strip()
+# Without CONTACT_EMAIL, "Contact" links point at the project's issue tracker.
+CONTACT_FALLBACK_URL = "https://github.com/yoonchung/worklog/issues"
+
+
+def _public_context() -> dict:
+    """Template values shared by the public pages (landing, privacy, terms)."""
+    if CONTACT_EMAIL:
+        href, label = f"mailto:{CONTACT_EMAIL}", CONTACT_EMAIL
+    else:
+        href, label = CONTACT_FALLBACK_URL, "GitHub issues"
+    return {"contact_href": href, "contact_label": label, "legal_updated": LEGAL_UPDATED}
+
+
 @app.get("/", response_class=HTMLResponse)
 async def root(request: Request):
     session = request.cookies.get("session")
@@ -70,7 +88,17 @@ async def root(request: Request):
             return RedirectResponse(url="/repos")
         except BadSignature:
             pass
-    return templates.TemplateResponse(request, "index.html")
+    return templates.TemplateResponse(request, "index.html", _public_context())
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+async def privacy(request: Request):
+    return templates.TemplateResponse(request, "privacy.html", _public_context())
+
+
+@app.get("/terms", response_class=HTMLResponse)
+async def terms(request: Request):
+    return templates.TemplateResponse(request, "terms.html", _public_context())
 
 
 @app.get("/health")

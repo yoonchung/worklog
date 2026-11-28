@@ -30,6 +30,7 @@
     h2 { font-size: 16px; margin-bottom: 12px; }
     .status-success { color: #1a7f37; }
     .status-error { color: #cf222e; }
+    .status-running { color: #9a6700; }
     .activity-note { color: #666; font-size: 13px; margin-bottom: 12px; }
   </style>
 </head>
@@ -66,7 +67,7 @@
         <td id="synced-{{ repo.id }}">{{ repo.last_synced_at.strftime("%Y-%m-%d %H:%M") if repo.last_synced_at else "Never" }}</td>
         <td>
           <div class="actions">
-            <button class="sync" id="sync-{{ repo.id }}" onclick="syncRepo({{ repo.id }}, this)">Sync</button>
+            <button class="sync" id="sync-{{ repo.id }}" onclick="syncRepo({{ repo.id }})">Sync</button>
             <span class="sync-status" id="sync-status-{{ repo.id }}"></span>
             <form class="inline" method="post" action="/repos/{{ repo.id }}/delete"
                   onsubmit="return confirm('Disconnect {{ repo.full_name }}?')">
@@ -107,32 +108,74 @@
   <p class="activity-note"><a href="{{ install_url }}">{{ "Choose repositories on GitHub" if not has_any_access else "Change which repositories WorkLog can read" }}</a></p>
   {% endif %}
   <script>
-    async function syncRepo(id, btn) {
-      const status = document.getElementById(`sync-status-${id}`);
-      btn.disabled = true;
-      btn.textContent = "Syncing…";
-      status.textContent = "";
+    // Sync runs in the background on the server: the button starts it, then
+    // this polls /sync-status until it finishes.
+    const POLL_MS = 2000;
 
+    function show(id, text, color) {
+      const el = document.getElementById(`sync-status-${id}`);
+      el.textContent = text;
+      el.style.color = color;
+    }
+
+    function setBusy(id, busy) {
+      const btn = document.getElementById(`sync-${id}`);
+      btn.disabled = busy;
+      btn.textContent = busy ? "Syncing…" : "Sync";
+    }
+
+    function render(id, s) {
+      if (s.status === "running") {
+        show(id, s.total == null ? "Finding your PRs…" : `${s.synced + s.skipped} of ${s.total} summarized`, "#666");
+      } else if (s.status === "success") {
+        const text = s.total === 0 ? "Up to date" : `${s.synced} new` + (s.skipped ? `, ${s.skipped} failed` : "");
+        show(id, text, s.skipped ? "#9a6700" : "#1a7f37");
+        if (s.finished_at) {
+          document.getElementById(`synced-${id}`).textContent = new Date(s.finished_at).toISOString().slice(0, 16).replace("T", " ");
+        }
+      } else if (s.status === "error") {
+        show(id, s.error || "Sync failed", "#c0392b");
+      }
+    }
+
+    async function poll(id) {
+      setBusy(id, true);
+      try {
+        while (true) {
+          const resp = await fetch(`/repos/${id}/sync-status`);
+          if (!resp.ok) { show(id, "Couldn't check sync status", "#c0392b"); return; }
+          const s = await resp.json();
+          render(id, s);
+          if (s.status !== "running") return;
+          await new Promise(r => setTimeout(r, POLL_MS));
+        }
+      } catch (e) {
+        show(id, "Couldn't check sync status", "#c0392b");
+      } finally {
+        setBusy(id, false);
+      }
+    }
+
+    async function syncRepo(id) {
+      setBusy(id, true);
+      show(id, "", "#666");
       try {
         const resp = await fetch(`/repos/${id}/sync`, { method: "POST" });
         const data = await resp.json();
-        if (!resp.ok) {
-          status.textContent = data.detail || "Error";
-          status.style.color = "#c0392b";
-        } else {
-          status.textContent = `${data.synced} new, ${data.already_summarized ?? 0} already summarized` +
-            (data.skipped ? `, ${data.skipped} failed` : "");
-          status.style.color = "#1a7f37";
-          document.getElementById(`synced-${id}`).textContent = new Date().toISOString().slice(0, 16).replace("T", " ");
+        if (resp.status === 202 || resp.status === 409) {  // started, or already running
+          render(id, data);
+          return poll(id);
         }
+        show(id, data.detail || "Error", "#c0392b");
       } catch (e) {
-        status.textContent = "Request failed";
-        status.style.color = "#c0392b";
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Sync";
+        show(id, "Request failed", "#c0392b");
       }
+      setBusy(id, false);
     }
+
+    // Resume showing progress for syncs that were already running on load.
+    {% for rid in running_ids %}poll({{ rid }});
+    {% endfor %}
   </script>
 
   <h2>Sync Activity</h2>
@@ -152,8 +195,8 @@
       <tr>
         <td>{{ log.repository.full_name }}</td>
         <td>{{ log.synced_at.strftime("%Y-%m-%d %H:%M") }}</td>
-        <td>{{ log.prs_synced }} synced{% if log.prs_skipped %}, {{ log.prs_skipped }} skipped{% endif %}</td>
-        <td class="status-{{ log.status }}">{{ log.status }}</td>
+        <td>{% if log.status == "running" %}{{ log.prs_synced + log.prs_skipped }}{% if log.prs_total is not none %} of {{ log.prs_total }}{% endif %} so far{% else %}{{ log.prs_synced }} new{% if log.prs_skipped %}, {{ log.prs_skipped }} failed{% endif %}{% endif %}</td>
+        <td class="status-{{ log.status }}"{% if log.error_message %} title="{{ log.error_message }}"{% endif %}>{{ log.status }}</td>
       </tr>
       {% endfor %}
     </tbody>

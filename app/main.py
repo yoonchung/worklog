@@ -12,6 +12,7 @@ load_dotenv()
 from app.auth import GitHubAuthExpired, decode_session_cookie, router as auth_router
 from app.export import router as export_router
 from app.repos import router as repos_router
+from app import sync_jobs
 from app.scheduler import start_scheduler, stop_scheduler
 from app.summaries import router as summaries_router
 
@@ -20,9 +21,12 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Sync jobs run in this process; any left "running" died with the last one.
+    sync_jobs.mark_interrupted_runs()
     start_scheduler()
     yield
     stop_scheduler()
+    sync_jobs.shutdown()
 
 
 app = FastAPI(title="WorkLog", lifespan=lifespan)

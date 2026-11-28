@@ -1,5 +1,4 @@
 import logging
-from datetime import UTC, datetime
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
@@ -9,49 +8,32 @@ _scheduler = BackgroundScheduler()
 
 
 def _run_all_syncs():
-    from sqlalchemy.orm import joinedload
+    """Nightly: sync every connected repo, one at a time.
 
-    from app.auth import get_access_token
-    from app.database import SessionLocal
+    Uses the same job as the Sync button (app/sync_jobs.py), so each run is
+    recorded in sync_logs the same way, and a repo that is already syncing
+    (e.g. someone just clicked Sync) is skipped instead of run twice.
+    """
+    from app import database, sync_jobs
     from app.models import Repository
-    from app.models.sync_log import SyncLog
-    from app.sync import run_sync
 
-    db = SessionLocal()
+    db = database.SessionLocal()
     try:
-        repos = db.query(Repository).options(joinedload(Repository.user)).all()
-        logger.info("Auto-sync starting for %d repo(s)", len(repos))
-        for repo in repos:
-            log: SyncLog
+        repo_ids = [rid for (rid,) in db.query(Repository.id).order_by(Repository.id).all()]
+        logger.info("Auto-sync starting for %d repo(s)", len(repo_ids))
+        for repo_id in repo_ids:
             try:
-                access_token = get_access_token(repo.user, db)
-                result = run_sync(repo, access_token, db)
-                log = SyncLog(
-                    repo_id=repo.id,
-                    synced_at=datetime.now(UTC),
-                    prs_synced=result["synced"],
-                    prs_skipped=result["skipped"],
-                    status="success",
-                )
-                logger.info(
-                    "Auto-sync %s: %d synced, %d skipped",
-                    repo.full_name,
-                    result["synced"],
-                    result["skipped"],
-                )
-            except Exception as exc:
+                log = sync_jobs.start_sync(db, repo_id)
+            except sync_jobs.SyncAlreadyRunning:
+                logger.info("Auto-sync: repo %d is already syncing, skipping", repo_id)
+                continue
+            except Exception as exc:  # e.g. repo deleted meanwhile
                 db.rollback()
-                logger.error("Auto-sync failed for %s: %s", repo.full_name, exc)
-                log = SyncLog(
-                    repo_id=repo.id,
-                    synced_at=datetime.now(UTC),
-                    prs_synced=0,
-                    prs_skipped=0,
-                    status="error",
-                    error_message=str(exc)[:500],
-                )
-            db.add(log)
-            db.commit()
+                logger.error("Auto-sync: could not start repo %d: %s", repo_id, exc)
+                continue
+            # Already on the scheduler's background thread, so run inline:
+            # one repo at a time keeps API and LLM usage steady overnight.
+            sync_jobs.run_sync_job(log.id)
     finally:
         db.close()
 

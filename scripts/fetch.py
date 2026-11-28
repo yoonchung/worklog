@@ -39,17 +39,30 @@ def validate_repo_name(repo_full_name: str) -> None:
         raise ValueError(f"Invalid repository format: '{repo_full_name}'. Expected non-empty owner and repo.")
 
 
-def fetch_merged_pull_requests(repo_full_name: str, token: str, max_prs: int | None = None) -> list:
+def _pr_author_login(pr) -> str | None:
+    user = getattr(pr, "user", None)
+    return getattr(user, "login", None) if user is not None else None
+
+
+def fetch_merged_pull_requests(
+    repo_full_name: str,
+    token: str,
+    max_prs: int | None = None,
+    author: str | None = None,
+) -> list:
     """Fetch merged pull requests from a GitHub repository.
 
     Args:
         repo_full_name: GitHub repo in format "owner/repo"
         token: GitHub personal access token
         max_prs: Maximum number of PRs to fetch (None = fetch all)
+        author: If set, only return PRs opened by this GitHub login
+            (case-insensitive). None returns PRs from every author.
 
     Returns:
         List of merged pull request objects
     """
+    author_lower = author.lower() if author else None
     auth = Auth.Token(token=token)
     with Github(auth=auth) as gh:
         repo = gh.get_repo(repo_full_name)
@@ -57,10 +70,17 @@ def fetch_merged_pull_requests(repo_full_name: str, token: str, max_prs: int | N
 
         merged_prs = []
         for pr in pulls:
-            if pr.is_merged():
-                merged_prs.append(pr)
-                if max_prs is not None and len(merged_prs) >= max_prs:
-                    break
+            # merged_at comes with the list payload; pr.is_merged() would cost
+            # one extra API request per closed PR.
+            if pr.merged_at is None:
+                continue
+            if author_lower is not None:
+                login = _pr_author_login(pr)
+                if login is None or login.lower() != author_lower:
+                    continue
+            merged_prs.append(pr)
+            if max_prs is not None and len(merged_prs) >= max_prs:
+                break
         return merged_prs
 
 

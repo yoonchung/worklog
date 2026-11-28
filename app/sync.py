@@ -58,11 +58,14 @@ def _save_pr_and_summary(session: Session, repo_id: int, pr_obj, pr_info: dict, 
 
     summary = session.query(Summary).filter_by(pull_request_id=pr.id).first()
     if summary:
+        # Refresh only the generated text. is_resume_worthy and user_notes
+        # belong to the user once a summary exists, so a re-sync must not
+        # overwrite the stars and notes they have edited.
         summary.summary_text = summary_dict.get("summary", "")
-        summary.is_resume_worthy = summary_dict.get("is_resume_worthy", False)
-        summary.user_notes = summary_dict.get("notes", "")
         summary.generated_at = datetime.now(UTC)
     else:
+        # On first creation the model's verdict and notes are starting
+        # suggestions that the user can then change.
         summary = Summary(
             pull_request_id=pr.id,
             summary_text=summary_dict.get("summary", ""),
@@ -74,20 +77,47 @@ def _save_pr_and_summary(session: Session, repo_id: int, pr_obj, pr_info: dict, 
     session.flush()
 
 
-def run_sync(repo: Repository, access_token: str, session: Session) -> dict:
-    """Fetch and summarize all merged PRs for a repo, saving results to DB."""
-    client = load_anthropic_client()
+def _already_summarized_pr_numbers(session: Session, repo_id: int) -> set[int]:
+    rows = (
+        session.query(PullRequest.github_pr_number)
+        .join(Summary, Summary.pull_request_id == PullRequest.id)
+        .filter(PullRequest.repo_id == repo_id)
+        .distinct()
+        .all()
+    )
+    return {number for (number,) in rows}
 
-    logger.info("Starting sync for %s", repo.full_name)
-    merged_prs = fetch_merged_pull_requests(repo.full_name, access_token)
-    logger.info("Found %d merged PR(s) for %s", len(merged_prs), repo.full_name)
+
+def run_sync(repo: Repository, access_token: str, session: Session) -> dict:
+    """Summarize the user's merged PRs in a repo that don't have a summary yet.
+
+    Only PRs authored by the repo owner's GitHub login are considered, and a
+    PR is sent to the LLM at most once: PRs that already have a summary are
+    skipped without fetching their details. PRs whose summary failed on an
+    earlier run have no summary, so they are retried automatically.
+    """
+    author = repo.user.github_username
+    logger.info("Starting sync for %s (author: %s)", repo.full_name, author)
+    merged_prs = fetch_merged_pull_requests(repo.full_name, access_token, author=author)
+    done = _already_summarized_pr_numbers(session, repo.id)
+    pending = [pr for pr in merged_prs if pr.number not in done]
+    logger.info(
+        "Found %d merged PR(s) by %s in %s; %d already summarized, %d to summarize",
+        len(merged_prs),
+        author,
+        repo.full_name,
+        len(merged_prs) - len(pending),
+        len(pending),
+    )
+
+    client = load_anthropic_client() if pending else None
 
     saved = 0
     skipped = 0
-    for pr in merged_prs:
-        pr_info = extract_pr_evaluation_data(pr)
-        prompt = build_prompt(pr_info, item_type="pr")
+    for pr in pending:
         try:
+            pr_info = extract_pr_evaluation_data(pr)
+            prompt = build_prompt(pr_info, item_type="pr")
             resp = call_anthropic(client, prompt, model=DEFAULT_MODEL, max_tokens=DEFAULT_MAX_TOKENS)
         except Exception as e:
             logger.error("Failed to summarize PR #%d: %s", pr.number, e)
@@ -106,4 +136,9 @@ def run_sync(repo: Repository, access_token: str, session: Session) -> dict:
     repo.last_synced_at = datetime.now(UTC)
     session.commit()
     logger.info("Sync complete for %s: %d saved, %d skipped", repo.full_name, saved, skipped)
-    return {"synced": saved, "skipped": skipped, "total": len(merged_prs)}
+    return {
+        "synced": saved,
+        "skipped": skipped,
+        "already_summarized": len(merged_prs) - len(pending),
+        "total": len(merged_prs),
+    }

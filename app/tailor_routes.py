@@ -1,17 +1,19 @@
 """Pages for tailored resume versions (the pipeline itself is app/tailor.py)."""
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app import tailor
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.models import PullRequest, Repository, ResumeVersion, User
+from app.models import PullRequest, Repository, ResumeBullet, ResumeVersion, User
 from app.templating import templates
 
 router = APIRouter()
 
 MIN_JOB_DESCRIPTION_CHARS = 40
+MAX_BULLET_CHARS = 400
 def _limit_message(key: str | None) -> str | None:
     if key == "running":
         return "Another version is still being written. Wait for it to finish, then regenerate."
@@ -125,6 +127,10 @@ def version_page(
         )
         sources = {pr.id: {"repo": repo.full_name, "number": pr.github_pr_number, "title": pr.title} for pr, repo in rows}
     plain_text = "\n".join(f"• {b.text}" for b in version.bullets)
+    # "Make these bullets stronger": the tip question of each PR this version
+    # used that the user hasn't answered yet (no saved notes).
+    used = tailor.source_details(db, current_user.id, sorted(pr_ids))
+    questions = [d for d in used if d["tip"] and not d["notes"]]
     return templates.TemplateResponse(
         request,
         "tailor_version.html",
@@ -134,8 +140,11 @@ def version_page(
             "running": tailor.is_active(version),
             "sources": sources,
             "preset_label": tailor.PRESETS[version.preset][0] if version.preset in tailor.PRESETS else None,
+            "preset_description": tailor.PRESETS[version.preset][1] if version.preset in tailor.PRESETS else None,
             "plain_text": plain_text,
             "coverage": _coverage(version),
+            "questions": questions,
+            "edited_count": sum(1 for b in version.bullets if b.text != b.original_text),
             # Set by regenerate's redirect when a limit applied (a fixed key,
             # not free text, so links can't put arbitrary messages on the page).
             "limit_message": _limit_message(limit),
@@ -173,3 +182,66 @@ def delete_version(version_id: int, db: Session = Depends(get_db), current_user:
     db.delete(version)
     db.commit()
     return RedirectResponse(url="/tailor", status_code=303)
+
+
+# --- editing bullets (step 3) --------------------------------------------------------
+
+
+class BulletEdit(BaseModel):
+    text: str = Field(min_length=1, max_length=MAX_BULLET_CHARS)
+
+
+def _own_bullet(db: Session, version_id: int, bullet_id: int, user: User) -> tuple[ResumeVersion, ResumeBullet]:
+    version = _own_version(db, version_id, user)
+    bullet = db.get(ResumeBullet, bullet_id)
+    if not bullet or bullet.version_id != version.id:
+        raise HTTPException(status_code=404, detail="Bullet not found")
+    if tailor.is_active(version):
+        raise HTTPException(status_code=409, detail="This version is being regenerated. Wait for it to finish.")
+    return version, bullet
+
+
+def _bullet_json(bullet: ResumeBullet) -> dict:
+    return {
+        "id": bullet.id,
+        "text": bullet.text,
+        "edited": bullet.text != bullet.original_text,
+        "unverified": bullet.unverified or [],
+    }
+
+
+@router.patch("/tailor/{version_id}/bullets/{bullet_id}")
+def edit_bullet(version_id: int, bullet_id: int, body: BulletEdit, db: Session = Depends(get_db),
+                current_user: User = Depends(get_current_user)):
+    _, bullet = _own_bullet(db, version_id, bullet_id, current_user)
+    text = " ".join(body.text.split())
+    if not text:
+        raise HTTPException(status_code=422, detail="A bullet can't be empty. Delete it instead.")
+    if text != bullet.text:
+        bullet.text = text
+        # The "check these numbers" flags are about what the model wrote; once
+        # the user has rewritten the bullet, the numbers are theirs.
+        bullet.unverified = [] if text != bullet.original_text else tailor.unverified_numbers(
+            text, tailor.source_details(db, current_user.id, bullet.source_pr_ids))
+        db.commit()
+    return _bullet_json(bullet)
+
+
+@router.post("/tailor/{version_id}/bullets/{bullet_id}/reset")
+def reset_bullet(version_id: int, bullet_id: int, db: Session = Depends(get_db),
+                 current_user: User = Depends(get_current_user)):
+    _, bullet = _own_bullet(db, version_id, bullet_id, current_user)
+    bullet.text = bullet.original_text
+    bullet.unverified = tailor.unverified_numbers(
+        bullet.text, tailor.source_details(db, current_user.id, bullet.source_pr_ids))
+    db.commit()
+    return _bullet_json(bullet)
+
+
+@router.delete("/tailor/{version_id}/bullets/{bullet_id}")
+def delete_bullet(version_id: int, bullet_id: int, db: Session = Depends(get_db),
+                  current_user: User = Depends(get_current_user)):
+    _, bullet = _own_bullet(db, version_id, bullet_id, current_user)
+    db.delete(bullet)
+    db.commit()
+    return {"deleted": bullet_id}

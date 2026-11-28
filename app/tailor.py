@@ -151,6 +151,39 @@ def candidates(db: Session, user_id: int) -> list[dict]:
     ]
 
 
+def source_details(db: Session, user_id: int, pr_ids) -> list[dict]:
+    """The user's PRs with these ids, in candidates() shape (excluded or not).
+
+    Used for things about already-written bullets: re-checking numbers after
+    a reset, and the "make these bullets stronger" questions.
+    """
+    ids = [i for i in pr_ids or [] if isinstance(i, int)]
+    if not ids:
+        return []
+    rows = (
+        db.query(Summary, PullRequest, Repository)
+        .join(PullRequest, Summary.pull_request_id == PullRequest.id)
+        .join(Repository, PullRequest.repo_id == Repository.id)
+        .filter(Repository.user_id == user_id, PullRequest.id.in_(ids))
+        .all()
+    )
+    by_id = {
+        pr.id: {
+            "id": pr.id,
+            "summary_id": s.id,
+            "repo": repo.full_name,
+            "number": pr.github_pr_number,
+            "title": pr.title,
+            "merged": pr.merged_at.strftime("%Y-%m") if pr.merged_at else "",
+            "facts": s.facts or {},
+            "notes": (s.user_notes or "").strip() if s.notes_updated_at else "",
+            "tip": s.ai_tip or "",
+        }
+        for s, pr, repo in rows
+    }
+    return [by_id[i] for i in ids if i in by_id]
+
+
 # --- step 1: rank ---------------------------------------------------------------
 
 
@@ -237,8 +270,9 @@ The role's key requirements:
 
 Rules:
 - Write 4 to {MAX_BULLETS} bullets. Cover as many different requirements as the PRs support, most important first. Never write two bullets about the same piece of work; combine closely related PRs into one bullet instead.
-- For each bullet, set "requirement" to the one requirement above that the bullet itself clearly demonstrates, copied exactly. If the bullet only relates loosely (for example, the requirement names a language or framework the bullet doesn't use), set it to "" instead. Never stretch a bullet to cover a requirement.
+- For each bullet, set "requirement" to the one requirement above that the bullet itself clearly demonstrates, copied exactly. If the bullet only relates loosely (for example, the requirement names a language or framework the bullet doesn't use), set it to "" instead. Never stretch a bullet to cover a requirement. Requirements about working with people (collaboration, mentoring, communication, leadership) can't be shown by code alone: leave them uncovered unless the engineer's notes describe that.
 - Each bullet is one sentence of at most 30 words, starting with a strong past-tense verb, without "I".
+- Don't inflate scope: describe the system at the size the PR data shows. Don't call in-process work "distributed", and don't use "architected", "led", or "spearheaded" unless the data shows that kind of role.
 - Lead with what was achieved or built for users, then how. Name concrete technologies from the PR data that the role mentions (for example a framework or database it lists). Leave out implementation trivia such as thread counts or internal class names.
 - Use only facts stated in the PR data and the engineer's notes. Never invent numbers, scale, outcomes, team sizes, or technologies.
 - Don't make details more specific than the PR data: no status codes, version numbers, counts, durations, or percentages unless they appear in it.

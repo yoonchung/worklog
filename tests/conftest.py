@@ -19,3 +19,16 @@ os.environ["GITHUB_APP_CLIENT_ID"] = "Iv1.testclient"
 os.environ["GITHUB_APP_CLIENT_SECRET"] = "test-secret"
 os.environ["GITHUB_APP_SLUG"] = "worklog-test"
 os.environ["DATABASE_URL"] = "sqlite://"
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _clear_in_memory_caches():
+    """Module-level caches would otherwise leak between tests."""
+    import app.repos as repos
+
+    repos._accessible_cache.clear()
+    yield
+    repos._accessible_cache.clear()

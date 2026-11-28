@@ -1,4 +1,5 @@
 import logging
+import time
 
 import httpx
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -20,6 +21,23 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/repos")
 GITHUB_API = "https://api.github.com"
 MAX_ACCESSIBLE_REPOS = 1000  # safety cap on pagination
+# Listing the repos shared with the App takes 2+ GitHub API calls (~0.5 s),
+# so the Repositories page caches it per user for a few minutes.
+ACCESSIBLE_CACHE_SECONDS = 300
+_accessible_cache: dict[int, tuple[float, list[str]]] = {}
+
+
+async def _cached_accessible_repos(user_id: int, access_token: str, refresh: bool = False) -> list[str] | None:
+    now = time.monotonic()
+    hit = _accessible_cache.get(user_id)
+    if hit and not refresh and hit[0] > now:
+        return hit[1]
+    names = await _list_accessible_repos(access_token)
+    if names is None:  # couldn't list: don't cache, try again next load
+        _accessible_cache.pop(user_id, None)
+    else:
+        _accessible_cache[user_id] = (now + ACCESSIBLE_CACHE_SECONDS, names)
+    return names
 
 
 def _validate_full_name(full_name: str) -> str:
@@ -111,7 +129,11 @@ async def list_repos(
         .all()
     )
     access_token = await run_in_threadpool(get_access_token, current_user, db)
-    accessible = await _list_accessible_repos(access_token)
+    # GitHub sends users back with ?installation_id=…&setup_action=… after
+    # they change which repos the App can read: refresh instead of serving
+    # the cached list.
+    changed_access = "installation_id" in request.query_params or "setup_action" in request.query_params
+    accessible = await _cached_accessible_repos(current_user.id, access_token, refresh=changed_access)
     connected = {r.full_name.lower() for r in repos}
     available = [n for n in accessible if n.lower() not in connected] if accessible is not None else None
     # Connected repos the App can't read (e.g. connected before the switch to

@@ -58,7 +58,7 @@
       </div>
       {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
       <div><button type="submit" class="btn btn-primary">Write bullets</button>
-        <span class="help" style="margin-left:8px">Uses {{ candidate_count }} synced PR{{ "" if candidate_count == 1 else "s" }}.</span></div>
+        <span class="help" style="margin-left:8px">Uses {{ candidate_count }} synced PR{{ "" if candidate_count == 1 else "s" }} · {{ runs_left }} of {{ daily_limit }} generations left today.</span></div>
     </div>
   </form>
   {% endif %}

@@ -26,6 +26,16 @@
     .target summary { cursor: pointer; font-size: 13px; color: var(--muted); font-weight: 600; }
     .target pre { white-space: pre-wrap; font: inherit; font-size: 14px; color: var(--muted); margin: 8px 0 0; }
     .legend { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
+    .coverage { padding: 14px 20px; margin-bottom: 16px; }
+    .coverage-head { font-weight: 600; margin-bottom: 8px; }
+    .coverage ul { list-style: none; margin: 0; padding: 0; }
+    .coverage li { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; flex-wrap: wrap; }
+    .coverage .mark { width: 14px; font-weight: 700; }
+    .coverage li.yes .mark { color: var(--accent); }
+    .coverage li.no .mark { color: var(--warn); }
+    .coverage li.no > span:nth-child(2) { color: var(--muted); }
+    .coverage li.no .small { flex-basis: 100%; padding-left: 24px; margin-top: -2px; }
+    .req-tag { display: inline-block; margin-top: 6px; font-size: 12px; color: var(--muted); border: 1px solid var(--border-soft); border-radius: 999px; padding: 0 8px; }
   </style>
 {% endblock %}
 
@@ -52,6 +62,8 @@
     </div>
   </div>
 
+  {% if limit_message %}<div class="notice notice-warn" role="alert">{{ limit_message }}</div>{% endif %}
+
   {% if running %}
   <div class="card writing" id="writing">
     <span class="spinner" aria-hidden="true"></span>
@@ -61,12 +73,29 @@
   <div class="notice notice-warn" role="alert">{{ version.error_message or "Something went wrong." }} Click Regenerate to try again.</div>
   {% endif %}
 
+  {% if coverage and version.bullets and not running %}
+  {% set covered = coverage | selectattr("bullets") | list | length %}
+  <div class="card coverage">
+    <div class="coverage-head">What the role asks for <span class="muted">· {{ covered }} of {{ coverage | length }} covered by your PRs</span></div>
+    <ul>
+      {% for c in coverage %}
+      <li class="{{ 'yes' if c.bullets else 'no' }}">
+        <span class="mark" aria-hidden="true">{{ "✓" if c.bullets else "○" }}</span>
+        <span>{{ c.requirement }}</span>
+        <span class="muted small">{% if c.bullets %}bullet {{ c.bullets | join(", ") }}{% else %}no evidence in your PRs. Add a note to a related PR in <a href="/history">Work history</a> and regenerate, or write this bullet from your own experience.{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
   {% if version.bullets and not running %}
   <div class="card">
     <ul class="bullets">
       {% for b in version.bullets %}
       <li>
         <div class="bullet-text">{{ b.text | placeholders }}</div>
+        {% if b.requirement %}<div class="req-tag">{{ b.requirement }}</div>{% endif %}
         <div class="sources">
           {% for pid in b.source_pr_ids %}
             {% set src = sources.get(pid) %}

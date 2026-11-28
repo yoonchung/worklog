@@ -12,6 +12,21 @@ from app.templating import templates
 router = APIRouter()
 
 MIN_JOB_DESCRIPTION_CHARS = 40
+def _limit_message(key: str | None) -> str | None:
+    if key == "running":
+        return "Another version is still being written. Wait for it to finish, then regenerate."
+    if key == "daily":
+        return f"You've reached the limit of {tailor.DAILY_LIMIT} generations in 24 hours. Try again later."
+    return None
+
+
+def _coverage(version: ResumeVersion) -> list[dict]:
+    """Each requirement with the positions (1-based) of the bullets covering it."""
+    out = []
+    for req in version.requirements or []:
+        nums = [i + 1 for i, b in enumerate(version.bullets) if (b.requirement or "").lower() == req.lower()]
+        out.append({"requirement": req, "bullets": nums})
+    return out
 
 
 def _own_version(db: Session, version_id: int, user: User) -> ResumeVersion:
@@ -40,6 +55,8 @@ def _tailor_page(request: Request, db: Session, user: User, error: str | None = 
             "presets": tailor.PRESETS,
             "versions": _versions(db, user),
             "candidate_count": len(tailor.candidates(db, user.id)),
+            "runs_left": max(0, tailor.DAILY_LIMIT - tailor.runs_in_last_day(db, user.id)),
+            "daily_limit": tailor.DAILY_LIMIT,
             "error": error,
             "form": form or {"preset": "backend", "title": "", "job_description": ""},
         },
@@ -76,9 +93,14 @@ def create_version(
     if not tailor.candidates(db, current_user.id):
         return _tailor_page(request, db, current_user,
                             "There's nothing to tailor yet. Connect a repository and sync it first.", form, 400)
+    try:
+        tailor.check_limits(db, current_user.id)
+    except tailor.TailorLimit as e:
+        return _tailor_page(request, db, current_user, str(e), form, 429)
     version = tailor.create_version(
         db, current_user.id, title, None if preset == "custom" else preset, job_description
     )
+    tailor.record_run(db, current_user.id, version.id)
     tailor.submit(version.id)
     return RedirectResponse(url=f"/tailor/{version.id}", status_code=303)
 
@@ -87,6 +109,7 @@ def create_version(
 def version_page(
     version_id: int,
     request: Request,
+    limit: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -112,6 +135,10 @@ def version_page(
             "sources": sources,
             "preset_label": tailor.PRESETS[version.preset][0] if version.preset in tailor.PRESETS else None,
             "plain_text": plain_text,
+            "coverage": _coverage(version),
+            # Set by regenerate's redirect when a limit applied (a fixed key,
+            # not free text, so links can't put arbitrary messages on the page).
+            "limit_message": _limit_message(limit),
         },
     )
 
@@ -129,7 +156,13 @@ def version_status(version_id: int, db: Session = Depends(get_db), current_user:
 def regenerate(version_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     version = _own_version(db, version_id, current_user)
     if not tailor.is_active(version):
+        try:
+            tailor.check_limits(db, current_user.id)
+        except tailor.TailorLimit as e:
+            key = "daily" if "limit of" in str(e) else "running"
+            return RedirectResponse(url=f"/tailor/{version.id}?limit={key}", status_code=303)
         tailor.mark_running(db, version)
+        tailor.record_run(db, current_user.id, version.id)
         tailor.submit(version.id)
     return RedirectResponse(url=f"/tailor/{version.id}", status_code=303)
 

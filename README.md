@@ -10,12 +10,12 @@ WorkLog automates the translation. It reads your merged PRs, sends each one to C
 
 ## What it does
 
-1. **Connect a repository** — sign in with GitHub, choose which repos WorkLog may read (read-only), and connect them
-2. **Sync** — fetches all merged PRs and sends each to Claude for summarization
-3. **Review** — read each summary, star the resume-worthy ones, add private notes
-4. **Export** — copy the flagged bullets to clipboard, or hit "Polish with AI" to have Claude regroup them by theme and rewrite with stronger action verbs
+1. **Connect a repository**: sign in with GitHub, choose which repos WorkLog may read (read-only), and connect them
+2. **Sync**: each merged PR you opened is read once and turned into structured facts (what was built, technologies, any stated scale or impact), with Claude Haiku 5.5; new PRs are picked up nightly
+3. **Work history**: check what WorkLog extracted, add notes with facts GitHub doesn't have, and exclude trivial or confidential PRs
+4. **Tailor to a role**: paste a job description or pick a role; WorkLog ranks your PRs for it (Haiku 5.5) and writes 4-8 bullets (Claude Sonnet 5.5), each linked to the PRs it came from. Numbers not found in the sources are flagged, and missing ones become placeholders like `[X%]`. Versions are saved per role.
 
-![WorkLog export page](docs/screenshot.png)
+![A tailored version in WorkLog](docs/screenshot.png)
 
 ## Running locally
 

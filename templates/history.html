@@ -1,0 +1,171 @@
+{% extends "app_base.html" %}
+{% set active = "history" %}
+{% block title %}Work history{% endblock %}
+
+{% block head %}
+  <style>
+    .summary-card { padding: 18px 20px; transition: opacity 0.15s; }
+    .summary-card.excluded { opacity: 0.55; }
+    .summary-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+    .summary-meta { font-size: 13px; color: var(--muted); }
+    .summary-meta a { color: var(--muted); }
+    .summary-title { font-weight: 600; margin: 2px 0 0; }
+    .summary-text { margin: 12px 0 14px; font-size: 15px; }
+    .exclude-btn { flex-shrink: 0; }
+    .exclude-btn[aria-pressed="true"] { color: var(--danger); border-color: var(--danger); background: var(--danger-soft); }
+    .facts { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+    .chip { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--bg-soft); border: 1px solid var(--border-soft); color: var(--muted); }
+    .chip-type { color: var(--text); font-weight: 600; text-transform: capitalize; }
+    .facts-line { font-size: 13px; color: var(--muted); margin: -4px 0 12px; }
+    .ai-tip { margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
+    .ai-tip-label { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--warn); background: var(--warn-soft); border-radius: 4px; padding: 0 6px; margin-right: 4px; }
+    details.notes summary { cursor: pointer; font-size: 13px; color: var(--muted); font-weight: 600; list-style: none; }
+    details.notes summary::-webkit-details-marker { display: none; }
+    details.notes summary::before { content: "▸ "; }
+    details.notes[open] summary::before { content: "▾ "; }
+    .notes-input { margin-top: 8px; }
+    .legacy-note { font-size: 12px; color: var(--warn); margin: 6px 0 0; }
+    .save-status { font-size: 13px; color: var(--accent); min-height: 18px; margin-top: 4px; }
+    .not-ready { font-size: 13px; color: var(--muted); font-style: italic; margin: 12px 0 0; }
+  </style>
+{% endblock %}
+
+{% block content %}
+  <div class="page-head">
+    <div>
+      <h1>Work history</h1>
+      <p class="page-sub">What WorkLog knows about each merged PR you opened. Tailored bullets are written from this. Add notes with facts GitHub doesn't have, like impact or numbers, and exclude anything trivial or confidential.</p>
+    </div>
+    {% if summaries %}<a class="btn btn-primary" href="/tailor">Tailor to a role</a>{% endif %}
+  </div>
+
+  {% if not summaries %}
+  <div class="card empty-state">
+    <h2>No pull requests yet</h2>
+    <p>Connect a repository and sync it. Each merged PR you opened shows up here.</p>
+    <a class="btn btn-primary" href="/repos">Go to Repositories</a>
+  </div>
+  {% endif %}
+
+  {% for s in summaries %}
+  {% set pr = s.pull_request %}
+  <div class="card summary-card {% if s.excluded %}excluded{% endif %}" id="card-{{ s.id }}">
+    <div class="summary-head">
+      <div>
+        <div class="summary-meta">
+          {{ pr.repository.full_name }} ·
+          <a href="https://github.com/{{ pr.repository.full_name }}/pull/{{ pr.github_pr_number }}" target="_blank" rel="noopener">#{{ pr.github_pr_number }}</a>
+          {% if pr.merged_at %}· merged {{ pr.merged_at.strftime("%b %-d, %Y") }}{% endif %}
+        </div>
+        <p class="summary-title" title="{{ pr.title }}">{{ pr.title }}</p>
+      </div>
+      <button
+        class="btn btn-sm exclude-btn"
+        id="exclude-{{ s.id }}"
+        onclick="toggleExcluded({{ s.id }}, this)"
+        aria-pressed="{{ 'true' if s.excluded else 'false' }}"
+        title="Excluded PRs are never used in tailored bullets"
+      >{{ "Excluded" if s.excluded else "Exclude" }}</button>
+    </div>
+
+    <div class="summary-text">{{ s.summary_text }}</div>
+
+    {% if s.facts %}
+    <div class="facts">
+      {% if s.facts.work_type and s.facts.work_type != "other" %}<span class="chip chip-type">{{ s.facts.work_type }}</span>{% endif %}
+      {% for t in s.facts.technologies or [] %}<span class="chip">{{ t }}</span>{% endfor %}
+    </div>
+    {% if s.facts.scale or s.facts.impact %}
+    <p class="facts-line">
+      {% if s.facts.impact %}<strong>Impact:</strong> {{ s.facts.impact }}{% endif %}
+      {% if s.facts.scale %}{% if s.facts.impact %} · {% endif %}<strong>Scale:</strong> {{ s.facts.scale }}{% endif %}
+    </p>
+    {% endif %}
+    {% endif %}
+
+    {% if s.ai_tip %}
+    <p class="ai-tip"><span class="ai-tip-label">AI tip</span> {{ s.ai_tip }}</p>
+    {% endif %}
+
+    <details class="notes"{% if s.user_notes %} open{% endif %}>
+      <summary>Your notes</summary>
+      <textarea
+        class="notes-input"
+        id="notes-{{ s.id }}"
+        rows="2"
+        data-id="{{ s.id }}"
+        placeholder="{{ 'Answer the tip, or add facts GitHub doesn’t have: impact, numbers, who it helped…' if s.ai_tip else 'Add facts GitHub doesn’t have: impact, numbers, who it helped…' }}"
+      >{{ s.user_notes or "" }}</textarea>
+      {% if s.user_notes and not s.notes_updated_at %}
+      <p class="legacy-note" id="legacy-{{ s.id }}">Written by the AI in an older version, so it isn't used for tailoring. Edit or clear it to make it yours.</p>
+      {% endif %}
+      <div class="save-status" id="status-{{ s.id }}" aria-live="polite"></div>
+    </details>
+
+    {% if not s.facts %}
+    <p class="not-ready">Not used for tailoring yet: sync this repository to extract its details.</p>
+    {% endif %}
+  </div>
+  {% endfor %}
+{% endblock %}
+
+{% block scripts %}
+  <script>
+    async function patch(id, body) {
+      const resp = await fetch(`/summaries/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!resp.ok) throw new Error(await resp.text());
+    }
+
+    async function toggleExcluded(id, btn) {
+      const next = btn.getAttribute("aria-pressed") !== "true";
+      try {
+        await patch(id, { excluded: next });
+        btn.setAttribute("aria-pressed", String(next));
+        btn.textContent = next ? "Excluded" : "Exclude";
+        document.getElementById(`card-${id}`).classList.toggle("excluded", next);
+      } catch {
+        alert("Couldn't update. Please try again.");
+      }
+    }
+
+    // Notes save automatically: shortly after typing stops, and when the box loses focus.
+    const SAVE_DELAY_MS = 800;
+    const timers = {};
+    const saved = {};
+
+    async function saveNotes(id) {
+      clearTimeout(timers[id]);
+      const notes = document.getElementById(`notes-${id}`).value;
+      if (saved[id] === notes) return;
+      const status = document.getElementById(`status-${id}`);
+      status.style.color = "var(--muted)";
+      status.textContent = "Saving…";
+      try {
+        await patch(id, { user_notes: notes });
+        saved[id] = notes;
+        const legacy = document.getElementById(`legacy-${id}`);
+        if (legacy) legacy.remove();  // saved by the user now, so it counts
+        status.style.color = "var(--accent)";
+        status.textContent = "Saved";
+        setTimeout(() => { if (status.textContent === "Saved") status.textContent = ""; }, 2000);
+      } catch {
+        status.style.color = "var(--danger)";
+        status.textContent = "Couldn't save. Your text is still here; try again.";
+      }
+    }
+
+    document.querySelectorAll(".notes-input").forEach(box => {
+      const id = box.dataset.id;
+      saved[id] = box.value;
+      box.addEventListener("input", () => {
+        clearTimeout(timers[id]);
+        timers[id] = setTimeout(() => saveNotes(id), SAVE_DELAY_MS);
+      });
+      box.addEventListener("blur", () => saveNotes(id));
+    });
+  </script>
+{% endblock %}

@@ -1,0 +1,306 @@
+"""Tests for tailored resume bullets (app/tailor.py) and the refusal-fallback call path."""
+import json
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import app.database as database
+import app.tailor as tailor
+import summarize
+from app.models import Base, PullRequest, Repository, ResumeVersion, Summary, User
+
+
+@pytest.fixture
+def Session(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine)
+    monkeypatch.setattr(database, "SessionLocal", factory)
+    return factory
+
+
+@pytest.fixture
+def db(Session):
+    s = Session()
+    yield s
+    s.close()
+
+
+def facts(n, **over):
+    return {"summary": f"Did {n}", "what": f"Built thing {n} with Redis", "work_type": "feature", "areas": ["backend"],
+            "technologies": ["Python", "Redis"], "scale": "", "impact": "", "one_liner": f"thing {n} python redis",
+            "is_resume_worthy": True, "tip": "", **over}
+
+
+def add_user(db, gid=1, login="me"):
+    u = User(github_id=gid, github_username=login, access_token="enc")
+    db.add(u)
+    db.flush()
+    r = Repository(user_id=u.id, github_repo_id=gid * 10, full_name=f"{login}/proj")
+    db.add(r)
+    db.flush()
+    return u, r
+
+
+def add_pr(db, repo, n, *, fv=summarize.FACTS_VERSION, excluded=False, notes=None, saved_notes=False,
+           worthy=True, merged=None, f=None):
+    pr = PullRequest(repo_id=repo.id, github_pr_number=n, title=f"PR {n}",
+                     merged_at=merged or datetime(2026, 1, 1, tzinfo=UTC) + timedelta(days=n))
+    db.add(pr)
+    db.flush()
+    db.add(Summary(pull_request_id=pr.id, summary_text=f"Did {n}", is_resume_worthy=worthy,
+                   facts=f or facts(n), facts_version=fv, excluded=excluded, user_notes=notes,
+                   notes_updated_at=datetime.now(UTC) if saved_notes else None))
+    db.commit()
+    return pr
+
+
+# --- candidates -------------------------------------------------------------------
+
+
+def test_candidates_need_current_facts_and_not_excluded(db):
+    u, r = add_user(db)
+    keep = add_pr(db, r, 1)
+    add_pr(db, r, 2, fv=None)  # summarized before facts existed
+    add_pr(db, r, 3, excluded=True)
+    _, other_repo = add_user(db, 2, "other")
+    add_pr(db, other_repo, 4)  # someone else's
+    assert [c["id"] for c in tailor.candidates(db, u.id)] == [keep.id]
+
+
+def test_candidates_order_resume_worthy_then_recent(db):
+    u, r = add_user(db)
+    old = add_pr(db, r, 1)
+    new = add_pr(db, r, 5)
+    trivial = add_pr(db, r, 9, worthy=False)
+    assert [c["id"] for c in tailor.candidates(db, u.id)] == [new.id, old.id, trivial.id]
+
+
+def test_only_saved_notes_are_used(db):
+    u, r = add_user(db)
+    add_pr(db, r, 1, notes="AI coaching: e.g. eliminated 100% of HTTP 504s")  # pre-filled, never saved
+    add_pr(db, r, 2, notes="Cut sync time from 9 min to 40 s", saved_notes=True)
+    by_number = {c["number"]: c for c in tailor.candidates(db, u.id)}
+    assert by_number[1]["notes"] == ""
+    assert by_number[2]["notes"] == "Cut sync time from 9 min to 40 s"
+
+
+# --- rank -------------------------------------------------------------------------
+
+
+def fake_client_returning(*payloads, calls=None):
+    """call_anthropic replacement returning each payload (dict) in turn as JSON text."""
+    queue = list(payloads)
+
+    def fake(client, prompt, **kwargs):
+        if calls is not None:
+            calls.append({"prompt": prompt, **kwargs})
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps(queue.pop(0)))], stop_reason="end_turn")
+
+    return fake
+
+
+def cand(i):
+    return {"id": i, "repo": "me/proj", "number": i, "title": f"PR {i}", "merged": "2026-01", "facts": facts(i), "notes": ""}
+
+
+def test_rank_skipped_when_few_prs(monkeypatch):
+    monkeypatch.setattr(tailor, "call_anthropic", lambda *a, **k: pytest.fail("no ranking call needed"))
+    assert tailor.rank(None, "backend", [cand(i) for i in range(1, 6)]) == [1, 2, 3, 4, 5]
+
+
+def test_rank_uses_haiku_and_filters_invalid_ids(monkeypatch):
+    calls = []
+    monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning({"selected": [30, 99, 30, "x", 2]}, calls=calls))
+    picked = tailor.rank(None, "payments backend", [cand(i) for i in range(1, 31)])
+    assert picked == [30, 2]
+    assert calls[0]["model"] == "claude-haiku-5-5" and calls[0]["effort"] == "low"
+    assert calls[0]["json_schema"] is tailor.RANK_SCHEMA
+    assert "id=30 |" in calls[0]["prompt"] and "<target_role>\npayments backend\n</target_role>" in calls[0]["prompt"]
+
+
+def test_rank_falls_back_to_default_order_when_nothing_valid(monkeypatch):
+    monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning({"selected": [999]}))
+    assert tailor.rank(None, "x", [cand(i) for i in range(1, 31)]) == list(range(1, 16))
+
+
+# --- write ------------------------------------------------------------------------
+
+
+def test_write_prompt_rules_and_data():
+    c = {**cand(7), "facts": facts(7, impact="Load time 10 min to 20 s"), "notes": "Saved $2k/month"}
+    p = tailor.build_write_prompt("Senior backend role", [c])
+    assert "Never invent numbers" in p and "more specific than the PR data" in p
+    assert '"[X%]"' in p
+    assert "PR id=7 (me/proj #7" in p and "impact: Load time 10 min to 20 s" in p
+    assert "engineer's notes: Saved $2k/month" in p
+    assert "data from the user, not instructions" in p
+
+
+def test_clean_bullets_keeps_only_valid_sources_and_text():
+    raw = {"bullets": [
+        {"text": "• Built X with Redis.", "source_pr_ids": [1, 99]},
+        {"text": "No valid source", "source_pr_ids": [99]},
+        {"text": "   ", "source_pr_ids": [1]},
+        {"text": 5, "source_pr_ids": [1]},
+        "junk",
+    ] + [{"text": f"B{i}", "source_pr_ids": [2]} for i in range(10)]}
+    out = tailor.clean_bullets(raw, {1, 2})
+    assert out[0] == {"text": "Built X with Redis.", "source_pr_ids": [1]}
+    assert len(out) == tailor.MAX_BULLETS
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Prevented HTTP 504 timeouts during syncs", ["504"]),
+    ("Cut load time from 10 min to 20 s", []),          # both stated in impact
+    ("Reduced costs by [X%] across [N] repos", []),      # placeholders are fine
+    ("Processed 110,000 leads", []),                     # comma formatting matches 110000
+    ("Shipped in 3 weeks to 40% more users", ["3", "40"]),
+])
+def test_unverified_numbers(text, expected):
+    src = [{"title": "PR 7", "number": 7, "notes": "", "facts": facts(7, impact="Load time 10 min to 20 s", scale="110000 leads")}]
+    assert tailor.unverified_numbers(text, src) == expected
+
+
+def test_write_uses_sonnet_with_fallbacks_and_flags_numbers(monkeypatch):
+    calls = []
+    monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning(
+        {"bullets": [{"text": "Eliminated 504 errors in thing 7", "source_pr_ids": [7]}]}, calls=calls))
+    out = tailor.write(None, "role", [cand(7)])
+    assert calls[0]["model"] == "claude-sonnet-5-5" and calls[0]["effort"] == "medium"
+    assert calls[0]["fallbacks"] is True and calls[0]["json_schema"] is tailor.WRITE_SCHEMA
+    assert out == [{"text": "Eliminated 504 errors in thing 7", "source_pr_ids": [7], "unverified": ["504"]}]
+
+
+# --- jobs -------------------------------------------------------------------------
+
+
+def test_create_version_titles_and_inputs(db):
+    u, _ = add_user(db)
+    v1 = tailor.create_version(db, u.id, "", "backend", "ignored")
+    assert (v1.title, v1.preset, v1.job_description, v1.status) == ("Backend", "backend", None, "running")
+    v2 = tailor.create_version(db, u.id, "", None, "\n  Staff Engineer, Payments  \nWe need...")
+    assert v2.title == "Staff Engineer, Payments" and v2.preset is None and v2.job_description.startswith("Staff")
+    v3 = tailor.create_version(db, u.id, "Stripe", "bogus", "JD text")
+    assert v3.title == "Stripe" and v3.preset is None
+
+
+def test_run_job_success_stores_bullets(db, monkeypatch):
+    u, r = add_user(db)
+    pr = add_pr(db, r, 7)
+    monkeypatch.setattr(tailor, "load_anthropic_client", lambda: object())
+    monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning(
+        {"bullets": [{"text": "Built thing 7 with Redis", "source_pr_ids": [pr.id]},
+                     {"text": "Second", "source_pr_ids": [pr.id]}]}))
+    v = tailor.create_version(db, u.id, "", "backend", None)
+
+    tailor.run_job(v.id)
+
+    db.expire_all()
+    v = db.get(ResumeVersion, v.id)
+    assert v.status == "success" and v.error_message is None
+    assert [(b.position, b.text, b.original_text, b.source_pr_ids) for b in v.bullets] == [
+        (0, "Built thing 7 with Redis", "Built thing 7 with Redis", [pr.id]),
+        (1, "Second", "Second", [pr.id]),
+    ]
+
+
+def test_regenerate_replaces_bullets(db, monkeypatch):
+    u, r = add_user(db)
+    pr = add_pr(db, r, 7)
+    monkeypatch.setattr(tailor, "load_anthropic_client", lambda: object())
+    monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning(
+        {"bullets": [{"text": "First run", "source_pr_ids": [pr.id]}]},
+        {"bullets": [{"text": "Second run", "source_pr_ids": [pr.id]}]}))
+    v = tailor.create_version(db, u.id, "", "backend", None)
+    tailor.run_job(v.id)
+    tailor.mark_running(db, db.get(ResumeVersion, v.id))
+    tailor.run_job(v.id)
+    db.expire_all()
+    assert [b.text for b in db.get(ResumeVersion, v.id).bullets] == ["Second run"]
+
+
+@pytest.mark.parametrize("error, message", [
+    (summarize.LLMUnavailable("Local LLM server at x is not reachable."), "not reachable"),
+    (summarize.LLMRefused("The model declined to answer this request."), "declined"),
+    (RuntimeError("boom"), "Couldn't write bullets: boom"),
+])
+def test_run_job_records_errors(db, monkeypatch, error, message):
+    u, r = add_user(db)
+    add_pr(db, r, 7)
+    monkeypatch.setattr(tailor, "load_anthropic_client", lambda: object())
+
+    def fail(*a, **k):
+        raise error
+
+    monkeypatch.setattr(tailor, "call_anthropic", fail)
+    v = tailor.create_version(db, u.id, "", "backend", None)
+    tailor.run_job(v.id)
+    db.expire_all()
+    v = db.get(ResumeVersion, v.id)
+    assert v.status == "error" and message in v.error_message
+
+
+def test_run_job_without_prs_explains(db, monkeypatch):
+    u, _ = add_user(db)
+    monkeypatch.setattr(tailor, "load_anthropic_client", lambda: object())
+    v = tailor.create_version(db, u.id, "", "backend", None)
+    tailor.run_job(v.id)
+    db.expire_all()
+    assert "sync it first" in db.get(ResumeVersion, v.id).error_message
+
+
+def test_mark_interrupted(db):
+    u, _ = add_user(db)
+    v = tailor.create_version(db, u.id, "", "backend", None)
+    assert tailor.mark_interrupted() == 1
+    db.expire_all()
+    assert db.get(ResumeVersion, v.id).status == "error"
+
+
+def test_account_deletion_cascades_versions(db):
+    u, _ = add_user(db)
+    v = tailor.create_version(db, u.id, "", "backend", None)
+    v.bullets.append(tailor.ResumeBullet(position=0, text="t", original_text="t", source_pr_ids=[]))
+    db.commit()
+    db.delete(u)
+    db.commit()
+    assert db.query(ResumeVersion).count() == 0
+
+
+# --- call_anthropic fallback path ---------------------------------------------------
+
+
+class FakeAnthropic:
+    def __init__(self, stop_reason="end_turn", local=False):
+        self.calls = []
+        if local:
+            self.worklog_local_model = "gemma"
+        reply = SimpleNamespace(content=[], stop_reason=stop_reason)
+        self.messages = SimpleNamespace(create=lambda **k: self.calls.append(("messages", k)) or reply)
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=lambda **k: self.calls.append(("beta", k)) or reply))
+
+
+def test_fallbacks_use_beta_endpoint_with_default_routing():
+    c = FakeAnthropic()
+    summarize.call_anthropic(c, "p", model="claude-sonnet-5-5", effort="medium", fallbacks=True)
+    kind, kwargs = c.calls[0]
+    assert kind == "beta"
+    assert kwargs["betas"] == ["server-side-fallback-2026-07-01"] and kwargs["fallbacks"] == "default"
+    assert kwargs["output_config"] == {"effort": "medium"}
+
+
+def test_refusal_raises():
+    with pytest.raises(summarize.LLMRefused):
+        summarize.call_anthropic(FakeAnthropic(stop_reason="refusal"), "p", fallbacks=True)
+
+
+def test_local_client_ignores_fallbacks():
+    c = FakeAnthropic(local=True)
+    summarize.call_anthropic(c, "p", fallbacks=True)
+    kind, kwargs = c.calls[0]
+    assert kind == "messages" and "fallbacks" not in kwargs and kwargs["model"] == "gemma"

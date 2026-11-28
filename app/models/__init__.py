@@ -4,5 +4,6 @@ from app.models.repository import Repository
 from app.models.pull_request import PullRequest
 from app.models.summary import Summary
 from app.models.sync_log import SyncLog
+from app.models.resume import ResumeBullet, ResumeVersion
 
-__all__ = ["Base", "User", "Repository", "PullRequest", "Summary", "SyncLog"]
+__all__ = ["Base", "User", "Repository", "PullRequest", "Summary", "SyncLog", "ResumeVersion", "ResumeBullet"]

@@ -68,7 +68,7 @@
   {% endif %}
   <div class="wrap hero">
     <h1>Your merged PRs, turned into resume bullets.</h1>
-    <p class="lead">WorkLog reads the pull requests you've merged on GitHub and writes a one-line summary of each, so review season or a job search doesn't start with digging through two years of history.</p>
+    <p class="lead">WorkLog reads the pull requests you've merged on GitHub and writes resume bullets tailored to the job you're applying for, so a job search doesn't start with digging through two years of history.</p>
     <a class="btn btn-dark btn-lg" href="/auth/github">{{ github_icon }} Sign in with GitHub</a>
     <p class="fine">Free during beta · Read-only access to the repos you pick</p>
   </div>
@@ -91,7 +91,7 @@
         </div>
         <div class="arrow" aria-hidden="true">→</div>
         <div class="card">
-          <div class="label">WorkLog summary</div>
+          <div class="label">What WorkLog wrote</div>
           <p class="bullet">Optimized the GitHub PR summarization pipeline by implementing incremental syncing and author-based filtering to prevent redundant API calls and data overwrites.</p>
         </div>
       </div>
@@ -111,13 +111,13 @@
         </div>
         <div class="step">
           <div class="num">2</div>
-          <h3>Get a summary per PR</h3>
-          <p>Each merged PR you opened is summarized once, with a suggestion of whether it's resume-worthy.</p>
+          <h3>WorkLog reads each PR</h3>
+          <p>Each merged PR you opened is read once: what you built, the technologies, and any stated impact. New PRs are picked up every night.</p>
         </div>
         <div class="step">
           <div class="num">3</div>
-          <h3>Star, note, export</h3>
-          <p>Star the ones worth keeping, add context GitHub doesn't know about, then copy them out or have them regrouped by theme.</p>
+          <h3>Tailor to a role</h3>
+          <p>Paste a job description or pick a role. WorkLog picks your most relevant PRs and writes bullets for it, each linked to the PRs it came from.</p>
         </div>
       </div>
     </div>
@@ -148,7 +148,7 @@
           </ul>
         </div>
       </div>
-      <p class="access-note">Summaries are written by Anthropic's Claude through its API. Disconnect a repository to delete its summaries, delete your account to remove everything, or uninstall the app on GitHub to cut off access entirely. Details are in the <a href="/privacy">privacy policy</a>.</p>
+      <p class="access-note">Bullets are written by Anthropic's Claude through its API. Disconnect a repository to delete its data, delete your account to remove everything, or uninstall the app on GitHub to cut off access entirely. Details are in the <a href="/privacy">privacy policy</a>.</p>
     </div>
   </section>
 
@@ -173,12 +173,12 @@
           <p>Yes, if you install the app on them. Access is read-only and limited to pull requests and basic repository metadata.</p>
         </details>
         <details>
-          <summary>Which pull requests does it summarize?</summary>
-          <p>Merged pull requests that you opened. Other people's PRs in the same repository are skipped. Each PR is summarized once; after that, only new ones are processed.</p>
+          <summary>Which pull requests does it use?</summary>
+          <p>Merged pull requests that you opened. Other people's PRs in the same repository are skipped. Each PR is read once; after that, only new ones are processed. You can exclude any PR from tailored bullets.</p>
         </details>
         <details>
-          <summary>Are the summaries accurate?</summary>
-          <p>They're a strong first draft, generated from what's written in the PR. Read them before you use them, and add the context only you know, like the impact or the numbers.</p>
+          <summary>Will it make things up?</summary>
+          <p>It's instructed to use only what's in your PRs and your own notes. Every bullet links to the PRs it came from, numbers it can't find in them are flagged for you to check, and where a number would help but isn't known it leaves a placeholder like [X%] for you to fill in. Still, read every bullet before you use it.</p>
         </details>
         <details>
           <summary>How do I delete my data?</summary>

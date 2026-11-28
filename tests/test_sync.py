@@ -285,5 +285,6 @@ def test_refresh_updates_tip_but_not_user_notes(session, repo):
 def test_prompt_asks_for_tip_not_notes():
     import summarize
 
-    prompt = summarize.build_prompt({"title": "t"}, item_type="pr")
+    prompt = summarize.build_facts_prompt({"title": "t"})
     assert "- tip:" in prompt and "- notes:" not in prompt
+    assert not hasattr(summarize, "build_prompt")  # the old bullet prompt is gone

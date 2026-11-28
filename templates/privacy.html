@@ -14,22 +14,22 @@
     <li><strong>Your GitHub account:</strong> your GitHub user ID and username, from when you sign in.</li>
     <li><strong>GitHub access tokens:</strong> the tokens GitHub issues when you authorize the WorkLog GitHub App. They're stored encrypted and used only to read pull requests from the repositories you chose, including during the nightly sync.</li>
     <li><strong>Pull request data, from the repositories you choose only:</strong> for merged pull requests you opened, the title, description, commit messages, comments and review comments, labels, the names of changed files with line counts, and the pull request metadata GitHub returns. WorkLog also stores each repository's name, description, and primary language.</li>
-    <li><strong>What WorkLog generates and what you add:</strong> the summary for each pull request, whether it's marked resume-worthy, and any notes you write.</li>
+    <li><strong>What WorkLog generates and what you add:</strong> a summary and extracted details for each pull request (what was built, technologies, any stated scale or impact), any notes you write, which pull requests you exclude, and your tailored versions: the job descriptions you paste, the roles you pick, and the bullets written for them.</li>
     <li><strong>Sync history:</strong> when each sync ran, how many pull requests it processed, and any error.</li>
   </ul>
   <p>WorkLog does <strong>not</strong> request access to your code (GitHub's "Contents" permission), has no write access to anything on GitHub, and can't see repositories you didn't choose. Pull request text you or others wrote, such as descriptions or comments, may still contain code snippets.</p>
 
   <h2>How it's used</h2>
   <ul>
-    <li>To generate a summary of each merged pull request you opened, once per pull request.</li>
-    <li>To check for new pull requests every night and summarize them.</li>
-    <li>To show you your summaries, and to regroup them when you use "Polish with AI" on the export page.</li>
+    <li>To read each merged pull request you opened once and extract its details.</li>
+    <li>To check for new pull requests every night and process them.</li>
+    <li>To write tailored resume bullets when you ask for them.</li>
   </ul>
   <p>WorkLog doesn't sell your data, show ads, or use analytics or tracking cookies.</p>
 
   <h2>Who it's shared with</h2>
   <ul>
-    <li><strong>Anthropic</strong>, which provides the Claude AI model that writes the summaries. To summarize a pull request, WorkLog sends Anthropic the pull request data listed above for that one pull request. To polish an export, it sends the summaries you've marked resume-worthy. Anthropic processes this under its <a href="https://www.anthropic.com/legal/commercial-terms">commercial terms</a>.</li>
+    <li><strong>Anthropic</strong>, which provides the Claude AI models WorkLog uses. To read a pull request, WorkLog sends Anthropic the pull request data listed above for that one pull request. To write tailored bullets, it sends the extracted details of your pull requests that aren't excluded, the notes you've saved, and the job description or role you chose. Anthropic processes this under its <a href="https://www.anthropic.com/legal/commercial-terms">commercial terms</a>.</li>
     <li><strong>GitHub</strong>, which WorkLog calls to read your pull requests, using your access token.</li>
     <li><strong>WorkLog's hosting provider</strong>, which runs the application and its database.</li>
   </ul>

@@ -16,7 +16,7 @@ from app.auth import (
 )
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.models import PullRequest, Repository, Summary, User
+from app.models import PullRequest, Repository, ResumeVersion, Summary, User
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,8 @@ def _counts(db: Session, user_id: int) -> dict:
         .filter(Repository.user_id == user_id)
         .scalar()
     )
-    return {"repo_count": repos, "summary_count": summaries}
+    versions = db.query(func.count(ResumeVersion.id)).filter(ResumeVersion.user_id == user_id).scalar()
+    return {"repo_count": repos, "summary_count": summaries, "version_count": versions}
 
 
 def _render(request: Request, db: Session, user: User, error: str | None = None, status_code: int = 200):

@@ -1,7 +1,8 @@
+from datetime import UTC, datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from app.templating import templates
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
@@ -11,9 +12,16 @@ from app.dependencies import get_current_user
 from app.models import PullRequest, Repository, Summary, User
 
 router = APIRouter(prefix="/summaries")
+# The page moved to /history ("Work history"); PATCH stays under /summaries.
+history_router = APIRouter()
 
 
-@router.get("", response_class=HTMLResponse)
+@router.get("")
+async def old_summaries_page():
+    return RedirectResponse(url="/history", status_code=301)
+
+
+@history_router.get("/history", response_class=HTMLResponse)
 async def list_summaries(
     request: Request,
     db: Session = Depends(get_db),
@@ -33,16 +41,17 @@ async def list_summaries(
         .all()
     )
     return templates.TemplateResponse(
-        request, "summaries.html", {"user": current_user, "summaries": summaries}
+        request, "history.html", {"user": current_user, "summaries": summaries}
     )
 
 
 class SummaryPatch(BaseModel):
-    is_resume_worthy: Optional[bool] = None
+    is_resume_worthy: Optional[bool] = None  # no longer in the UI; accepted for old clients
     user_notes: Optional[str] = None
+    excluded: Optional[bool] = None
 
     def model_post_init(self, __context) -> None:
-        if self.is_resume_worthy is None and self.user_notes is None:
+        if self.is_resume_worthy is None and self.user_notes is None and self.excluded is None:
             raise ValueError("At least one field must be provided")
         if self.user_notes is not None and len(self.user_notes) > 2000:
             raise ValueError("user_notes must be 2000 characters or fewer")
@@ -67,8 +76,11 @@ async def patch_summary(
 
     if body.is_resume_worthy is not None:
         summary.is_resume_worthy = body.is_resume_worthy
+    if body.excluded is not None:
+        summary.excluded = body.excluded
     if body.user_notes is not None:
         summary.user_notes = body.user_notes
+        summary.notes_updated_at = datetime.now(UTC)
 
     db.commit()
     return {"status": "ok"}

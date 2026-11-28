@@ -1,0 +1,46 @@
+{% extends "public_base.html" %}
+
+{% block title %}Terms of service · WorkLog{% endblock %}
+
+{% block content %}
+<main class="wrap doc">
+  <h1>Terms of service</h1>
+  <p class="updated">Last updated {{ legal_updated }}</p>
+
+  <p>These terms cover your use of WorkLog, a service that summarizes your merged GitHub pull requests. WorkLog is run by an independent developer ("we"). By signing in, you agree to these terms. The <a href="/privacy">privacy policy</a> explains how your data is handled.</p>
+
+  <h2>The service</h2>
+  <p>WorkLog is in beta and currently free. Features may change, break, or be removed. If WorkLog introduces paid plans, you'll be told before you're charged anything, and you'll be able to export your summaries first.</p>
+
+  <h2>Your account and your repositories</h2>
+  <ul>
+    <li>You sign in with GitHub and choose which repositories WorkLog may read.</li>
+    <li><strong>Only connect repositories you're allowed to share with a third-party service, including AI tools.</strong> Repositories owned by an employer or client may be covered by agreements that don't allow this. That's your responsibility to check.</li>
+    <li>Keep access to your GitHub account secure; activity through your account is your responsibility.</li>
+  </ul>
+
+  <h2>AI-generated summaries</h2>
+  <p>Summaries are written by an AI model from the pull request text. They can be incomplete or wrong, including overstating or misdescribing your work. Review and edit them before you use them anywhere, such as a resume or a performance review.</p>
+
+  <h2>Your content</h2>
+  <p>Your pull request data, summaries, and notes stay yours. You give WorkLog permission to store and process them, and to send them to its AI provider, only to provide the service to you.</p>
+
+  <h2>Acceptable use</h2>
+  <p>Don't use WorkLog to break the law or anyone's rights, to access data you aren't authorized to access, or to interfere with the service, for example through automated abuse or attempts to get around its security. We may suspend accounts that do.</p>
+
+  <h2>Ending your use</h2>
+  <p>You can stop at any time: disconnect your repositories and uninstall the WorkLog app on GitHub, and <a href="{{ contact_href }}">ask us</a> to delete your account. We may end the service, or your access to it, with reasonable notice where possible.</p>
+
+  <h2>No warranty</h2>
+  <p>WorkLog is provided "as is" and "as available", without warranties of any kind, express or implied, including fitness for a particular purpose and accuracy of summaries.</p>
+
+  <h2>Limitation of liability</h2>
+  <p>To the extent the law allows, we aren't liable for indirect, incidental, or consequential damages, or for lost data, profits, or opportunities, arising from your use of WorkLog. Since the service is free, our total liability is limited to US $50.</p>
+
+  <h2>Changes to these terms</h2>
+  <p>If these terms change, the date at the top will change, and significant changes will be announced in the app. Continuing to use WorkLog after a change means you accept the new terms.</p>
+
+  <h2>Contact</h2>
+  <p>Questions: <a href="{{ contact_href }}">{{ contact_label }}</a>.</p>
+</main>
+{% endblock %}

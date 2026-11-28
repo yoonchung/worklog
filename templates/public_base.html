@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}WorkLog{% endblock %}</title>
+  <meta name="description" content="WorkLog turns the pull requests you've merged on GitHub into resume-ready bullet points. Read-only access, free during beta.">
+  <style>
+    :root {
+      --bg: #ffffff; --bg-soft: #f6f8fa; --text: #1f2328; --muted: #59636e;
+      --border: #d1d9e0; --accent: #1a7f37; --accent-hover: #116329;
+      --link: #0969da; --card: #ffffff; --code-bg: #eff2f5; --dark-btn: #1f2328;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117; --bg-soft: #151b23; --text: #e6edf3; --muted: #9198a1;
+        --border: #3d444d; --accent: #3fb950; --accent-hover: #56d364;
+        --link: #4493f8; --card: #151b23; --code-bg: #212830; --dark-btn: #f0f6fc;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+      font-size: 16px; line-height: 1.6;
+    }
+    a { color: var(--link); }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+    header.site { border-bottom: 1px solid var(--border); }
+    header.site .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+    .brand { font-weight: 700; font-size: 18px; color: var(--text); text-decoration: none; letter-spacing: -0.01em; }
+    .brand span { color: var(--accent); }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px;
+      border-radius: 6px; font-weight: 600; font-size: 15px; text-decoration: none; border: 1px solid transparent;
+    }
+    .btn-dark { background: var(--dark-btn); color: var(--bg); }
+    .btn-dark:hover { opacity: 0.9; }
+    .btn-small { padding: 6px 12px; font-size: 14px; }
+    .btn svg { flex-shrink: 0; }
+    footer.site { border-top: 1px solid var(--border); margin-top: 72px; padding: 28px 0; color: var(--muted); font-size: 14px; }
+    footer.site .wrap { display: flex; gap: 20px; flex-wrap: wrap; justify-content: space-between; }
+    footer.site nav a { color: var(--muted); margin-left: 16px; text-decoration: none; }
+    footer.site nav a:first-child { margin-left: 0; }
+    footer.site nav a:hover { color: var(--text); text-decoration: underline; }
+    /* legal pages */
+    .doc { max-width: 720px; padding-top: 40px; }
+    .doc h1 { font-size: 32px; margin-bottom: 4px; }
+    .doc .updated { color: var(--muted); margin-top: 0; }
+    .doc h2 { font-size: 20px; margin-top: 36px; }
+    .doc li { margin-bottom: 6px; }
+    {% block styles %}{% endblock %}
+  </style>
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <a class="brand" href="/">Work<span>Log</span></a>
+      <a class="btn btn-dark btn-small" href="/auth/github">Sign in with GitHub</a>
+    </div>
+  </header>
+
+  {% block content %}{% endblock %}
+
+  <footer class="site">
+    <div class="wrap">
+      <span>WorkLog · Free during beta</span>
+      <nav>
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="{{ contact_href }}">Contact</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

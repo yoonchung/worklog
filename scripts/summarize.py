@@ -23,38 +23,58 @@ except Exception:
     anthropic = None
 
 
+class LLMUnavailable(RuntimeError):
+    """The configured LLM provider can't be used (misconfigured or unreachable)."""
+
+
+PROVIDERS = ("anthropic", "local")
+
+
 def load_anthropic_client():
+    """Return a client for the provider named by LLM_PROVIDER.
+
+    LLM_PROVIDER=anthropic (the default): the Claude API; needs ANTHROPIC_API_KEY.
+    LLM_PROVIDER=local: an Anthropic-compatible local server such as LM
+    Studio at LOCAL_BASE_URL. If it isn't reachable this raises instead of
+    falling back to the paid API, so local testing never spends credits.
+
+    Raises LLMUnavailable with a message fit to show the user.
+    """
     load_dotenv()
+    if anthropic is None:
+        raise LLMUnavailable("The 'anthropic' package is not installed.")
+
+    provider = (os.environ.get("LLM_PROVIDER") or "anthropic").strip().lower()
+    if provider not in PROVIDERS:
+        raise LLMUnavailable(f"LLM_PROVIDER must be one of: {', '.join(PROVIDERS)} (got '{provider}').")
+
+    if provider == "local":
+        base_url = os.environ.get("LOCAL_BASE_URL")
+        if not base_url:
+            raise LLMUnavailable("LLM_PROVIDER=local but LOCAL_BASE_URL is not set.")
+        try:
+            httpx.get(base_url, timeout=3.0)
+        except httpx.HTTPError:
+            raise LLMUnavailable(
+                f"Local LLM server at {base_url} is not reachable. Start it (e.g. LM Studio's server) and try again."
+            ) from None
+        # Local servers usually ignore the key, but the SDK requires one.
+        local_client = anthropic.Anthropic(base_url=base_url, api_key=os.environ.get("LOCAL_API_KEY") or "local")
+        # Claude model names mean nothing to a local server, so
+        # call_anthropic() sends LOCAL_MODEL instead when it's set.
+        local_client.worklog_local_model = os.environ.get("LOCAL_MODEL") or None
+        logger.info(
+            "Using local LLM: %s (model: %s)",
+            base_url,
+            local_client.worklog_local_model or "server default",
+        )
+        return local_client
+
     key = os.environ.get("ANTHROPIC_API_KEY")
     if not key:
-        raise RuntimeError("ANTHROPIC_API_KEY not found in .env or environment")
-
-    # Try common client constructors
-    if anthropic:
-        client = getattr(anthropic, "Anthropic", None)
-        if client:
-            local_api_key = os.environ.get("LOCAL_API_KEY")
-            local_base_url = os.environ.get("LOCAL_BASE_URL")
-
-            if local_api_key and local_base_url:
-                try:
-                    httpx.get(local_base_url, timeout=3.0)
-                    local_client = client(base_url=local_base_url, api_key=local_api_key)
-                    # Claude model names mean nothing to a local server, so
-                    # call_anthropic() sends LOCAL_MODEL instead when it's set.
-                    local_client.worklog_local_model = os.environ.get("LOCAL_MODEL") or None
-                    logger.info(
-                        "Using local API: %s (model: %s)",
-                        local_base_url,
-                        local_client.worklog_local_model or "server default",
-                    )
-                    return local_client
-                except httpx.ConnectError:
-                    logger.warning("Local LLM at %s is not reachable, falling back to production API.", local_base_url)
-
-            logger.info("Using production Anthropic API")
-            return client(api_key=key)
-    raise RuntimeError("Could not initialize Anthropic client from library. Ensure 'anthropic' package is installed and up-to-date.")
+        raise LLMUnavailable("ANTHROPIC_API_KEY is not set (LLM_PROVIDER=anthropic).")
+    logger.info("Using Anthropic API")
+    return anthropic.Anthropic(api_key=key)
 
 
 def _get_field(item_obj, field, default=None):

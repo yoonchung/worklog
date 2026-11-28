@@ -53,7 +53,13 @@ After creating it, note the **Client ID** and the app's URL name (the `<slug>` i
 
 Create a `.env` file:
 ```
-ANTHROPIC_API_KEY=...
+# LLM: "anthropic" (default) uses the Claude API; "local" uses an
+# Anthropic-compatible local server (e.g. LM Studio) and fails instead of
+# falling back to the paid API when it isn't running.
+LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=...          # needed for LLM_PROVIDER=anthropic
+# LOCAL_BASE_URL=http://localhost:1234
+# LOCAL_MODEL=google/gemma-4-26b-a4b-qat   # full LM Studio model identifier
 
 GITHUB_APP_CLIENT_ID=...   # the GitHub App's Client ID
 GITHUB_APP_CLIENT_SECRET=...
@@ -144,4 +150,4 @@ python3 scripts/fetch.py owner/repo
 python3 scripts/summarize.py
 ```
 
-The CLI requires `GITHUB_TOKEN` and `ANTHROPIC_API_KEY` in `.env`. It supports a local LLM (e.g. LM Studio) via `LOCAL_BASE_URL` + `LOCAL_API_KEY`.
+The CLI requires `GITHUB_TOKEN` and `ANTHROPIC_API_KEY` in `.env`. Set `LLM_PROVIDER=local` (with `LOCAL_BASE_URL`, optionally `LOCAL_MODEL`) to use a local LLM such as LM Studio instead; `ANTHROPIC_API_KEY` is then not needed.

@@ -10,6 +10,7 @@ from itsdangerous import BadSignature
 
 load_dotenv()
 
+from app.account import router as account_router
 from app.auth import GitHubAuthExpired, decode_session_cookie, router as auth_router
 from app.export import router as export_router
 from app.repos import router as repos_router
@@ -37,6 +38,7 @@ app.include_router(auth_router)
 app.include_router(repos_router)
 app.include_router(summaries_router)
 app.include_router(export_router)
+app.include_router(account_router)
 
 
 @app.exception_handler(Exception)
@@ -88,7 +90,11 @@ async def root(request: Request):
             return RedirectResponse(url="/repos")
         except BadSignature:
             pass
-    return templates.TemplateResponse(request, "index.html", _public_context())
+    context = _public_context()
+    # Set by /account/delete's redirect; only changes the notice shown.
+    context["account_deleted"] = request.query_params.get("account_deleted") == "1"
+    context["revoke_failed"] = request.query_params.get("revoke_failed") == "1"
+    return templates.TemplateResponse(request, "index.html", context)
 
 
 @app.get("/privacy", response_class=HTMLResponse)

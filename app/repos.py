@@ -13,6 +13,7 @@ from app.dependencies import get_current_user
 from app.models import Repository, User
 from app.models.sync_log import SyncLog
 from app.sync import run_sync, seconds_until_sync_allowed
+from summarize import LLMUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -198,7 +199,10 @@ def sync_repo(
         )
 
     access_token = get_access_token(current_user, db)
-    result = run_sync(repo, access_token, db)
+    try:
+        result = run_sync(repo, access_token, db)
+    except LLMUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
     return {"status": "ok", **result}
 
 

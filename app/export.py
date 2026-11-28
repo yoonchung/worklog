@@ -15,7 +15,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent.parent / "scripts")
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from summarize import call_anthropic, load_anthropic_client
+from summarize import LLMUnavailable, call_anthropic, load_anthropic_client
 
 router = APIRouter(prefix="/export")
 templates = Jinja2Templates(directory="templates")
@@ -99,7 +99,10 @@ Your task:
 Raw summaries:
 {raw}"""
 
-    client = load_anthropic_client()
+    try:
+        client = load_anthropic_client()
+    except LLMUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
     result = call_anthropic(client, prompt, model=POLISH_MODEL, max_tokens=POLISH_MAX_TOKENS)
 
     if hasattr(result, "content"):

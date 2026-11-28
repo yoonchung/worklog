@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 import app.sync as sync
 import fetch
@@ -28,7 +29,11 @@ def make_pr(number, login="me", merged=True):
 
 @pytest.fixture
 def session():
-    engine = create_engine("sqlite://")
+    # StaticPool + check_same_thread=False: one in-memory DB that the
+    # TestClient's worker thread can share.
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
     Base.metadata.create_all(engine)
     s = sessionmaker(bind=engine)()
     yield s
@@ -169,6 +174,38 @@ def test_failed_pr_is_retried_next_sync(session, repo, stub_pipeline, monkeypatc
     second = sync.run_sync(repo, "token", session)
     assert second["synced"] == 1 and second["already_summarized"] == 1
     assert session.query(Summary).count() == 2
+
+
+def test_sync_endpoint_reports_unavailable_llm(session, repo, stub_pipeline, monkeypatch):
+    """With LLM_PROVIDER=local and the server down, the Sync button gets a
+    503 with the reason instead of a generic 500."""
+    from fastapi.testclient import TestClient
+
+    import app.auth as auth
+    import summarize
+    from app.database import get_db
+    from app.main import app
+
+    calls, state = stub_pipeline
+    state["prs"] = [make_pr(1)]
+
+    def down():
+        raise summarize.LLMUnavailable("Local LLM server at http://localhost:1234 is not reachable.")
+
+    monkeypatch.setattr(sync, "load_anthropic_client", down)
+    repo.user.access_token = auth.encrypt_token("t")
+    session.commit()
+    app.dependency_overrides[get_db] = lambda: session
+    try:
+        client = TestClient(app)
+        client.cookies.set("session", auth.create_session_cookie(repo.user.id))
+        resp = client.post(f"/repos/{repo.id}/sync")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 503
+    assert "not reachable" in resp.json()["detail"]
+    assert session.query(Summary).count() == 0
 
 
 def test_extract_failure_skips_pr_instead_of_aborting(session, repo, stub_pipeline, monkeypatch):

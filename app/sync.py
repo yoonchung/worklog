@@ -1,5 +1,6 @@
 import logging
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -26,7 +27,10 @@ def seconds_until_sync_allowed(repo: Repository) -> int | None:
     """Returns seconds remaining in cooldown, or None if a sync is allowed now."""
     if repo.last_synced_at is None:
         return None
-    elapsed = (datetime.now(UTC) - repo.last_synced_at).total_seconds()
+    last = repo.last_synced_at
+    if last.tzinfo is None:  # SQLite drops the timezone; values are stored as UTC
+        last = last.replace(tzinfo=UTC)
+    elapsed = (datetime.now(UTC) - last).total_seconds()
     remaining = SYNC_COOLDOWN_SECONDS - elapsed
     return int(remaining) if remaining > 0 else None
 
@@ -88,13 +92,21 @@ def _already_summarized_pr_numbers(session: Session, repo_id: int) -> set[int]:
     return {number for (number,) in rows}
 
 
-def run_sync(repo: Repository, access_token: str, session: Session) -> dict:
+def run_sync(
+    repo: Repository,
+    access_token: str,
+    session: Session,
+    on_progress: Callable[[int, int, int], None] | None = None,
+) -> dict:
     """Summarize the user's merged PRs in a repo that don't have a summary yet.
 
     Only PRs authored by the repo owner's GitHub login are considered, and a
     PR is sent to the LLM at most once: PRs that already have a summary are
     skipped without fetching their details. PRs whose summary failed on an
     earlier run have no summary, so they are retried automatically.
+
+    on_progress(saved, skipped, to_summarize), if given, is called once the
+    PRs to summarize are known and again after each one.
     """
     author = repo.user.github_username
     logger.info("Starting sync for %s (author: %s)", repo.full_name, author)
@@ -110,6 +122,8 @@ def run_sync(repo: Repository, access_token: str, session: Session) -> dict:
         len(pending),
     )
 
+    if on_progress:
+        on_progress(0, 0, len(pending))
     client = load_anthropic_client() if pending else None
 
     saved = 0
@@ -122,6 +136,8 @@ def run_sync(repo: Repository, access_token: str, session: Session) -> dict:
         except Exception as e:
             logger.error("Failed to summarize PR #%d: %s", pr.number, e)
             skipped += 1
+            if on_progress:
+                on_progress(saved, skipped, len(pending))
             continue
 
         summary_dict = parse_llm_response(resp)
@@ -132,6 +148,8 @@ def run_sync(repo: Repository, access_token: str, session: Session) -> dict:
         except Exception as e:
             logger.error("Failed to save PR #%d to DB: %s", pr.number, e)
             skipped += 1
+        if on_progress:
+            on_progress(saved, skipped, len(pending))
 
     repo.last_synced_at = datetime.now(UTC)
     session.commit()

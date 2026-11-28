@@ -157,8 +157,8 @@ def test_clean_bullets_keeps_only_valid_sources_and_text():
         {"text": "   ", "source_pr_ids": [1]},
         {"text": 5, "source_pr_ids": [1]},
         "junk",
-    ] + [{"text": f"B{i}", "source_pr_ids": [2]} for i in range(10)]}
-    out = tailor.clean_bullets(raw, {1, 2})
+    ] + [{"text": f"B{i}", "source_pr_ids": [i + 2]} for i in range(10)]}
+    out = tailor.clean_bullets(raw, set(range(1, 13)))
     assert out[0] == {"text": "Built X with Redis.", "source_pr_ids": [1], "requirement": None}
     assert len(out) == tailor.MAX_BULLETS
 
@@ -203,11 +203,12 @@ def test_create_version_titles_and_inputs(db):
 def test_run_job_success_stores_bullets(db, monkeypatch):
     u, r = add_user(db)
     pr = add_pr(db, r, 7)
+    pr2 = add_pr(db, r, 8)
     monkeypatch.setattr(tailor, "load_anthropic_client", lambda: object())
     monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning(
-        {"requirements": ["Redis", "Mentoring"], "selected": [pr.id]},
+        {"requirements": ["Redis", "Mentoring"], "selected": [pr.id, pr2.id]},
         {"bullets": [{"text": "Built thing 7 with Redis", "source_pr_ids": [pr.id], "requirement": "Redis"},
-                     {"text": "Second", "source_pr_ids": [pr.id], "requirement": "made up"}]}))
+                     {"text": "Second", "source_pr_ids": [pr2.id], "requirement": "made up"}]}))
     v = tailor.create_version(db, u.id, "", "backend", None)
 
     tailor.run_job(v.id)
@@ -218,7 +219,7 @@ def test_run_job_success_stores_bullets(db, monkeypatch):
     assert v.requirements == ["Redis", "Mentoring"]
     assert [(b.position, b.text, b.original_text, b.source_pr_ids, b.requirement) for b in v.bullets] == [
         (0, "Built thing 7 with Redis", "Built thing 7 with Redis", [pr.id], "Redis"),
-        (1, "Second", "Second", [pr.id], None),
+        (1, "Second", "Second", [pr2.id], None),
     ]
 
 
@@ -361,3 +362,50 @@ def test_write_flags_borrowed_technology(monkeypatch):
     monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning(
         {"bullets": [{"text": "Shipped a FastAPI backend and React frontend", "source_pr_ids": [5], "requirement": ""}]}))
     assert tailor.write(None, "role", [], [c], ["FastAPI", "Python"])[0]["unverified"] == ["React"]
+
+
+# --- notes reach ranking and writing; scope words are checked -------------------------
+
+
+def test_rank_lines_include_saved_notes():
+    c = {**cand(19), "notes": "Re-sync went from   5 minutes\nto 1 second."}
+    assert "engineer's notes: Re-sync went from 5 minutes to 1 second." in tailor._rank_line(c)
+    assert "engineer's notes" not in tailor._rank_line(cand(20))
+    p = tailor.build_rank_prompt("role", [c])
+    assert "prefer them over similar PRs without notes" in p
+
+
+def test_write_prompt_tells_model_to_use_note_numbers():
+    p = tailor.build_write_prompt("role", [], [{**cand(19), "notes": "1 second"}])
+    assert "The engineer's notes are the strongest evidence" in p
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Designed scalable distributed background jobs", ["distributed"]),
+    ("Architected a sync service", ["architected"]),
+    ("Led the migration to GitHub Apps", ["led"]),
+    ("Spearheaded a large-scale refactor", ["spearheaded", "large-scale"]),
+    ("Moved syncs to background jobs", []),
+    ("Added a self-serve deletion flow", []),       # "led" inside a word doesn't count
+    ("Built a distributed cache", []),              # the source says distributed
+])
+def test_unverified_scope(text, expected):
+    src = [{"title": "PR", "number": 1, "notes": "", "facts": {"what": "a distributed cache for the API"}}] \
+        if "cache" in text else [{"title": "PR", "number": 1, "notes": "", "facts": {"what": "background job system"}}]
+    assert tailor.unverified_scope(text, src) == expected
+
+
+def test_claims_include_scope_words():
+    src = [{"title": "PR", "number": 1, "notes": "", "facts": {"what": "background jobs"}}]
+    assert tailor.unverified_claims("Architected distributed jobs", src) == ["distributed", "architected"]
+
+
+def test_bullets_from_identical_sources_are_deduplicated():
+    raw = {"bullets": [
+        {"text": "Migrated to a GitHub App with expiring tokens", "source_pr_ids": [21], "requirement": ""},
+        {"text": "Implemented a read-only GitHub App with refresh logic", "source_pr_ids": [21], "requirement": ""},
+        {"text": "Combined work", "source_pr_ids": [21, 23], "requirement": ""},   # different source set: kept
+        {"text": "Same pair, other order", "source_pr_ids": [23, 21], "requirement": ""},
+    ]}
+    out = tailor.clean_bullets(raw, {21, 23})
+    assert [b["text"] for b in out] == ["Migrated to a GitHub App with expiring tokens", "Combined work"]

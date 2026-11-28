@@ -39,8 +39,16 @@ def load_anthropic_client():
             if local_api_key and local_base_url:
                 try:
                     httpx.get(local_base_url, timeout=3.0)
-                    logger.info("Using local API: %s", local_base_url)
-                    return client(base_url=local_base_url, api_key=local_api_key)
+                    local_client = client(base_url=local_base_url, api_key=local_api_key)
+                    # Claude model names mean nothing to a local server, so
+                    # call_anthropic() sends LOCAL_MODEL instead when it's set.
+                    local_client.worklog_local_model = os.environ.get("LOCAL_MODEL") or None
+                    logger.info(
+                        "Using local API: %s (model: %s)",
+                        local_base_url,
+                        local_client.worklog_local_model or "server default",
+                    )
+                    return local_client
                 except httpx.ConnectError:
                     logger.warning("Local LLM at %s is not reachable, falling back to production API.", local_base_url)
 
@@ -137,6 +145,8 @@ def build_prompt(item_obj, item_type="pr"):
 
 
 def call_anthropic(client, prompt, model="claude-haiku-4-5", max_tokens=512):
+    # A local client (see load_anthropic_client) carries its own model name.
+    model = getattr(client, "worklog_local_model", None) or model
     try:
         resp = client.messages.create(
             max_tokens=max_tokens,

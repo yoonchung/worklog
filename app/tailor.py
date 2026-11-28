@@ -279,7 +279,7 @@ Rules:
 - Each bullet is one sentence of at most 30 words, starting with a strong past-tense verb, without "I".
 - Don't inflate scope: describe the system at the size the PR data shows. Don't call in-process work "distributed", and don't use "architected", "led", or "spearheaded" unless the data shows that kind of role.
 - Lead with what was achieved or built for users, then how. Name concrete technologies from the PR data that the role mentions (for example a framework or database it lists). Leave out implementation trivia such as thread counts or internal class names.
-- The engineer's notes are the strongest evidence. When a selected PR's notes give a number or a concrete result, include it in that PR's bullet, stated as in the notes.
+- The engineer's notes are the strongest evidence. When a selected PR's notes give a number or a concrete result, include it in that PR's bullet, stated as in the notes, and keep what it measures: if the notes say a request returns in 18 ms, don't turn that into the whole job taking 18 ms.
 - Use only facts stated in the PR data and the engineer's notes. Never invent numbers, scale, outcomes, team sizes, or technologies.
 - Don't make details more specific than the PR data: no status codes, version numbers, counts, durations, or percentages unless they appear in it.
 - When a number would make a bullet much stronger but isn't given, put a short placeholder in square brackets where it belongs, such as "[X%]" or "[N users]". At most one placeholder per bullet.

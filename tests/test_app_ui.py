@@ -63,7 +63,7 @@ def add_summary(db, user, number=7, starred=False, merged=datetime(2025, 3, 4, t
 def test_stylesheet_is_served_and_linked_with_version(client):
     css = client.get("/static/app.css")
     assert css.status_code == 200 and "--accent" in css.text
-    v = templates.env.globals["css_version"]
+    v = str(templates.env.globals["css_version"])
     assert len(v) == 10
     for path in ("/", "/privacy", "/repos", "/history", "/tailor", "/account"):
         if path == "/":

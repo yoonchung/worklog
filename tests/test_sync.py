@@ -246,3 +246,44 @@ def test_fetch_respects_max_prs_after_filtering(fake_github):
     fake_github.pulls = [make_pr(1, login="x"), make_pr(2), make_pr(3), make_pr(4)]
     prs = fetch.fetch_merged_pull_requests("me/proj", "t", max_prs=2, author="me")
     assert [p.number for p in prs] == [2, 3]
+
+
+# --- ai_tip -----------------------------------------------------------------
+
+
+def test_new_summary_puts_tip_in_ai_tip_and_leaves_notes_empty(session, repo):
+    sync._save_pr_and_summary(session, repo.id, make_pr(1), {}, {"summary": "s", "tip": "How many users?"})
+    summary = session.query(Summary).one()
+    assert summary.ai_tip == "How many users?"
+    assert summary.user_notes is None
+
+
+def test_old_prompt_notes_key_still_becomes_ai_tip(session, repo):
+    sync._save_pr_and_summary(session, repo.id, make_pr(1), {}, {"summary": "s", "notes": "Add numbers."})
+    assert session.query(Summary).one().ai_tip == "Add numbers."
+
+
+@pytest.mark.parametrize("value", ["", "   ", None, 42])
+def test_blank_or_invalid_tip_is_stored_as_null(session, repo, value):
+    sync._save_pr_and_summary(session, repo.id, make_pr(1), {}, {"summary": "s", "tip": value})
+    assert session.query(Summary).one().ai_tip is None
+
+
+def test_refresh_updates_tip_but_not_user_notes(session, repo):
+    pr = make_pr(1)
+    sync._save_pr_and_summary(session, repo.id, pr, {}, {"summary": "v1", "tip": "old tip"})
+    summary = session.query(Summary).one()
+    summary.user_notes = "mine"
+    session.flush()
+
+    sync._save_pr_and_summary(session, repo.id, pr, {}, {"summary": "v2", "tip": "new tip"})
+
+    session.refresh(summary)
+    assert (summary.summary_text, summary.ai_tip, summary.user_notes) == ("v2", "new tip", "mine")
+
+
+def test_prompt_asks_for_tip_not_notes():
+    import summarize
+
+    prompt = summarize.build_prompt({"title": "t"}, item_type="pr")
+    assert "- tip:" in prompt and "- notes:" not in prompt

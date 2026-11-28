@@ -11,7 +11,7 @@ _scheduler = BackgroundScheduler()
 def _run_all_syncs():
     from sqlalchemy.orm import joinedload
 
-    from app.auth import decrypt_token
+    from app.auth import get_access_token
     from app.database import SessionLocal
     from app.models import Repository
     from app.models.sync_log import SyncLog
@@ -24,7 +24,7 @@ def _run_all_syncs():
         for repo in repos:
             log: SyncLog
             try:
-                access_token = decrypt_token(repo.user.access_token)
+                access_token = get_access_token(repo.user, db)
                 result = run_sync(repo, access_token, db)
                 log = SyncLog(
                     repo_id=repo.id,

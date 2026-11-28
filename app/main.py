@@ -9,7 +9,7 @@ from itsdangerous import BadSignature
 
 load_dotenv()
 
-from app.auth import decode_session_cookie, router as auth_router
+from app.auth import GitHubAuthExpired, decode_session_cookie, router as auth_router
 from app.export import router as export_router
 from app.repos import router as repos_router
 from app.scheduler import start_scheduler, stop_scheduler
@@ -38,6 +38,18 @@ app.include_router(export_router)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     logger.error("Unhandled error on %s: %s", request.url.path, exc, exc_info=True)
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+
+@app.exception_handler(GitHubAuthExpired)
+async def github_auth_expired_handler(request: Request, exc: GitHubAuthExpired):
+    # Page loads go straight back through GitHub sign-in; fetch() calls
+    # (e.g. the Sync button) get a message they can show.
+    if request.method == "GET":
+        return RedirectResponse(url="/auth/github")
+    return JSONResponse(
+        status_code=401,
+        content={"detail": "Your GitHub sign-in expired. Reload the page to sign in again."},
+    )
 
 
 @app.exception_handler(401)

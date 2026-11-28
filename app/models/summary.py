@@ -11,6 +11,12 @@ class Summary(Base):
     summary_text = Column(Text, nullable=False)
     is_resume_worthy = Column(Boolean, default=False, nullable=False)
     user_notes = Column(Text, nullable=True)  # written by the user only
+    # When the user last saved user_notes in the app. NULL means the notes
+    # predate this column: rows summarized before ai_tip existed got the
+    # model's coaching pre-filled here, so tailoring ignores notes until the
+    # user saves them (otherwise AI examples like "eliminated 100% of 504s"
+    # would be treated as the engineer's own facts).
+    notes_updated_at = Column(DateTime(timezone=True), nullable=True)
     # The model's suggestion for strengthening the summary, usually a question
     # about a missing fact. Kept apart from user_notes so the user's box
     # starts empty and AI text is never mistaken for the user's own.
@@ -20,6 +26,9 @@ class Summary(Base):
     # NULL version = summarized before facts existed; sync re-extracts it.
     facts = Column(JSON, nullable=True)
     facts_version = Column(Integer, nullable=True)
+    # Set by the user to keep a PR out of tailored bullets (trivial or
+    # confidential work).
+    excluded = Column(Boolean, nullable=False, default=False, server_default="false")
     generated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
     pull_request = relationship("PullRequest", back_populates="summaries")

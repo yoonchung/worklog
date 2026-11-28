@@ -1,0 +1,125 @@
+{% extends "app_base.html" %}
+{% set active = "tailor" %}
+{% block title %}{{ version.title }}{% endblock %}
+
+{% block head %}
+  <style>
+    .crumb { font-size: 13px; margin-bottom: 6px; }
+    .crumb a { color: var(--muted); text-decoration: none; }
+    .crumb a:hover { color: var(--link); text-decoration: underline; }
+    .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .toolbar form { margin: 0; }
+    .copy-status { font-size: 13px; color: var(--accent); }
+    .bullets { list-style: none; margin: 0; padding: 0; }
+    .bullets li { padding: 16px 20px; border-top: 1px solid var(--border-soft); }
+    .bullets li:first-child { border-top: none; }
+    .bullet-text { font-size: 16px; line-height: 1.55; }
+    .bullet-text::before { content: "• "; color: var(--accent); font-weight: 700; }
+    mark.placeholder { background: var(--warn-soft); color: var(--warn); border-radius: 4px; padding: 0 3px; font-weight: 600; }
+    .sources { margin-top: 6px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
+    .sources a { color: var(--muted); }
+    .check { margin-top: 6px; font-size: 13px; color: var(--warn); }
+    .writing { display: flex; align-items: center; gap: 12px; padding: 28px 24px; color: var(--muted); }
+    .spinner { width: 18px; height: 18px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .target { margin-top: 24px; }
+    .target summary { cursor: pointer; font-size: 13px; color: var(--muted); font-weight: 600; }
+    .target pre { white-space: pre-wrap; font: inherit; font-size: 14px; color: var(--muted); margin: 8px 0 0; }
+    .legend { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
+  </style>
+{% endblock %}
+
+{% block content %}
+  <div class="crumb"><a href="/tailor">← Tailor</a></div>
+  <div class="page-head">
+    <div>
+      <h1>{{ version.title }}</h1>
+      <p class="page-sub">{{ preset_label ~ " role" if preset_label else "From a job description" }} · {{ version.created_at.strftime("%b %-d, %Y") }}</p>
+    </div>
+    <div class="toolbar">
+      <span class="copy-status" id="copyStatus" role="status"></span>
+      {% if version.bullets and not running %}
+      <button class="btn" onclick="copyAll()">Copy all</button>
+      {% endif %}
+      {% if not running %}
+      <form method="post" action="/tailor/{{ version.id }}/regenerate">
+        <button class="btn" type="submit">Regenerate</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/tailor/{{ version.id }}/delete" onsubmit="return confirm('Delete this version?')">
+        <button class="btn btn-ghost danger" type="submit">Delete</button>
+      </form>
+    </div>
+  </div>
+
+  {% if running %}
+  <div class="card writing" id="writing">
+    <span class="spinner" aria-hidden="true"></span>
+    <span>Picking your most relevant PRs and writing bullets… this usually takes under a minute.</span>
+  </div>
+  {% elif version.status == "error" %}
+  <div class="notice notice-warn" role="alert">{{ version.error_message or "Something went wrong." }} Click Regenerate to try again.</div>
+  {% endif %}
+
+  {% if version.bullets and not running %}
+  <div class="card">
+    <ul class="bullets">
+      {% for b in version.bullets %}
+      <li>
+        <div class="bullet-text">{{ b.text | placeholders }}</div>
+        <div class="sources">
+          {% for pid in b.source_pr_ids %}
+            {% set src = sources.get(pid) %}
+            {% if src %}
+            <a href="https://github.com/{{ src.repo }}/pull/{{ src.number }}" target="_blank" rel="noopener" title="{{ src.title }}">{{ src.repo }}#{{ src.number }}</a>
+            {% else %}
+            <span>a PR that's no longer connected</span>
+            {% endif %}
+          {% endfor %}
+        </div>
+        {% if b.unverified %}
+        <div class="check">Check: {{ b.unverified | map("tojson") | join(", ") }} {% if b.unverified | length == 1 %}isn't{% else %}aren't{% endif %} in the source PRs or your notes.</div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  <p class="legend"><mark class="placeholder">[X%]</mark> marks a number that would strengthen the bullet but isn't in your PRs. Fill it in, or add it as a note in <a href="/history">Work history</a> and regenerate.</p>
+  {% endif %}
+
+  {% if version.job_description %}
+  <details class="target">
+    <summary>Job description used</summary>
+    <pre>{{ version.job_description }}</pre>
+  </details>
+  {% endif %}
+
+  <textarea id="plainText" style="position:absolute;left:-9999px;top:-9999px" aria-hidden="true">{{ plain_text }}</textarea>
+{% endblock %}
+
+{% block scripts %}
+  <script>
+    function copyAll() {
+      navigator.clipboard.writeText(document.getElementById("plainText").value).then(() => {
+        const el = document.getElementById("copyStatus");
+        el.textContent = "Copied!";
+        setTimeout(() => el.textContent = "", 2000);
+      });
+    }
+
+    {% if running %}
+    // Poll until the bullets are written, then reload to show them.
+    (async function waitForBullets() {
+      while (true) {
+        await new Promise(r => setTimeout(r, 2000));
+        try {
+          const resp = await fetch("/tailor/{{ version.id }}/status");
+          if (!resp.ok) break;
+          const s = await resp.json();
+          if (s.status !== "running") { location.reload(); return; }
+        } catch { break; }
+      }
+    })();
+    {% endif %}
+  </script>
+{% endblock %}

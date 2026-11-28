@@ -304,7 +304,7 @@ def test_pages_show_log_out_button(client, db, fake_http):
     u = make_user(db, refresh=None)
     login(client, u)
     fake_http["https://api.github.com/user/installations"] = (403, {})
-    for path in ("/repos", "/summaries", "/export"):
+    for path in ("/repos", "/history", "/tailor"):
         assert 'action="/auth/logout"' in client.get(path).text, path
 
 

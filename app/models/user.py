@@ -19,3 +19,4 @@ class User(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
     repositories = relationship("Repository", back_populates="user", cascade="all, delete-orphan")
+    resume_versions = relationship("ResumeVersion", back_populates="user", cascade="all, delete-orphan")

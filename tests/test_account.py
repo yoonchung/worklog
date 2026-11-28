@@ -87,7 +87,8 @@ def test_account_page_shows_what_will_be_deleted(client, db):
     html = client.get("/account").text
 
     assert "Signed in with GitHub as <strong>me</strong>" in html
-    assert "your 1 connected repository and 1 summary" in html
+    assert "your 1 connected repository and 1 pull request" in html
+    assert "your 0 tailored versions" in html
     assert 'action="/account/delete"' in html
     assert "https://github.com/settings/installations" in html
 
@@ -97,7 +98,7 @@ def test_account_page_requires_sign_in(client):
     assert resp.status_code == 307 and resp.headers["location"] == "/auth/github"
 
 
-@pytest.mark.parametrize("path", ["/repos", "/summaries", "/export", "/account"])
+@pytest.mark.parametrize("path", ["/repos", "/history", "/tailor", "/account"])
 def test_nav_links_to_account(client, db, path, monkeypatch):
     import app.repos as repos
 

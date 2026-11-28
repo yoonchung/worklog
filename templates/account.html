@@ -36,11 +36,12 @@
         <h2>This can't be undone</h2>
         <p>Deleting your account permanently removes:</p>
         <ul>
-          <li>your {{ repo_count }} connected repositor{{ "y" if repo_count == 1 else "ies" }} and {{ summary_count }} summar{{ "y" if summary_count == 1 else "ies" }}, including your stars and notes</li>
+          <li>your {{ repo_count }} connected repositor{{ "y" if repo_count == 1 else "ies" }} and {{ summary_count }} pull request{{ "" if summary_count == 1 else "s" }}, including your notes</li>
+          <li>your {{ version_count }} tailored version{{ "" if version_count == 1 else "s" }}</li>
           <li>your sync history</li>
           <li>your stored GitHub tokens. WorkLog's authorization on GitHub is revoked too.</li>
         </ul>
-        <p class="muted">Want to keep your bullets? <a href="/export">Export them</a> first.</p>
+        <p class="muted">Want to keep your bullets? Copy them from your <a href="/tailor">tailored versions</a> first.</p>
         <p class="muted">This doesn't remove the WorkLog app from your repositories on GitHub. Uninstall it in <a href="https://github.com/settings/installations">GitHub settings → Applications</a>.</p>
         <form method="post" action="/account/delete">
           <label for="confirm_username">Type <code>{{ user.github_username }}</code> to confirm</label>

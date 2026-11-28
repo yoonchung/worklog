@@ -52,7 +52,7 @@ def _tip(summary_dict: dict) -> str | None:
     return tip.strip() or None if isinstance(tip, str) else None
 
 
-def _save_pr_and_summary(session: Session, repo_id: int, pr_obj, pr_info: dict, summary_dict: dict):
+def save_pr_and_summary(session: Session, repo_id: int, pr_obj, pr_info: dict, summary_dict: dict):
     raw = raw_pr_data(pr_obj)
     if raw is None:
         raw = {
@@ -102,6 +102,24 @@ def _save_pr_and_summary(session: Session, repo_id: int, pr_obj, pr_info: dict, 
         )
         session.add(summary)
     session.flush()
+    return pr, summary
+
+
+_save_pr_and_summary = save_pr_and_summary  # older name, kept for callers/tests
+
+
+def extract_facts(client, pr_info: dict, model: str = DEFAULT_MODEL) -> dict:
+    """Ask the model for one PR's facts; returns the dict save_pr_and_summary takes."""
+    resp = call_anthropic(
+        client,
+        build_facts_prompt(pr_info),
+        model=model,
+        max_tokens=DEFAULT_MAX_TOKENS,
+        json_schema=FACTS_SCHEMA,
+        effort=EXTRACTION_EFFORT,
+    )
+    facts = normalize_facts(parse_llm_response(resp))
+    return {"summary": facts["summary"], "tip": facts["tip"], "is_resume_worthy": facts["is_resume_worthy"], "facts": facts}
 
 
 def _already_summarized_pr_numbers(session: Session, repo_id: int) -> set[int]:
@@ -159,15 +177,7 @@ def run_sync(
     for pr in pending:
         try:
             pr_info = extract_pr_evaluation_data(pr)
-            prompt = build_facts_prompt(pr_info)
-            resp = call_anthropic(
-                client,
-                prompt,
-                model=DEFAULT_MODEL,
-                max_tokens=DEFAULT_MAX_TOKENS,
-                json_schema=FACTS_SCHEMA,
-                effort=EXTRACTION_EFFORT,
-            )
+            summary_dict = extract_facts(client, pr_info)
         except Exception as e:
             logger.error("Failed to summarize PR #%d: %s", pr.number, e)
             skipped += 1
@@ -175,13 +185,6 @@ def run_sync(
                 on_progress(saved, skipped, len(pending))
             continue
 
-        facts = normalize_facts(parse_llm_response(resp))
-        summary_dict = {
-            "summary": facts["summary"],
-            "tip": facts["tip"],
-            "is_resume_worthy": facts["is_resume_worthy"],
-            "facts": facts,
-        }
         try:
             with session.begin_nested():
                 _save_pr_and_summary(session, repo.id, pr, pr_info, summary_dict)

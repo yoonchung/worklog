@@ -23,6 +23,10 @@ class ResumeVersion(Base):
     title = Column(String(200), nullable=False)
     preset = Column(String(40), nullable=True)  # a PRESETS key, or NULL for a pasted job description
     job_description = Column(Text, nullable=True)
+    # The role's key requirements, as identified by the ranking step, e.g.
+    # ["React frontend", "FastAPI + Postgres APIs", ...]. Each bullet names
+    # the one it covers, so the page can show coverage and gaps.
+    requirements = Column(JSON, nullable=True)
     status = Column(String(20), nullable=False, default="running")  # running | success | error
     error_message = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=_now, nullable=False)
@@ -51,5 +55,17 @@ class ResumeBullet(Base):
     # Numbers in the text that don't appear in the source PRs or the user's
     # notes, e.g. ["504"]. Shown as "check this" so invented details get caught.
     unverified = Column(JSON, nullable=False, default=list)
+    requirement = Column(String(200), nullable=True)  # one of the version's requirements
 
     version = relationship("ResumeVersion", back_populates="bullets")
+
+
+class TailorRun(Base):
+    """One generation (new version or regenerate), for per-user rate limits."""
+
+    __tablename__ = "tailor_runs"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    # Kept after the version is deleted, so deleting doesn't reset the limit.
+    version_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, nullable=False, index=True)

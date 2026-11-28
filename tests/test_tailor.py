@@ -108,24 +108,29 @@ def cand(i):
     return {"id": i, "repo": "me/proj", "number": i, "title": f"PR {i}", "merged": "2026-01", "facts": facts(i), "notes": ""}
 
 
-def test_rank_skipped_when_few_prs(monkeypatch):
-    monkeypatch.setattr(tailor, "call_anthropic", lambda *a, **k: pytest.fail("no ranking call needed"))
-    assert tailor.rank(None, "backend", [cand(i) for i in range(1, 6)]) == [1, 2, 3, 4, 5]
+def test_rank_runs_even_for_few_prs_to_get_requirements(monkeypatch):
+    monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning(
+        {"requirements": ["React UIs", " react uis ", "FastAPI APIs.", "", 7], "selected": [2, 1]}))
+    reqs, ids = tailor.rank(None, "frontend", [cand(i) for i in range(1, 6)])
+    assert reqs == ["React UIs", "FastAPI APIs"]  # cleaned, deduped case-insensitively
+    assert ids == [2, 1]
 
 
 def test_rank_uses_haiku_and_filters_invalid_ids(monkeypatch):
     calls = []
-    monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning({"selected": [30, 99, 30, "x", 2]}, calls=calls))
-    picked = tailor.rank(None, "payments backend", [cand(i) for i in range(1, 31)])
+    monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning(
+        {"requirements": ["APIs"], "selected": [30, 99, 30, "x", 2]}, calls=calls))
+    _, picked = tailor.rank(None, "payments backend", [cand(i) for i in range(1, 31)])
     assert picked == [30, 2]
+    assert "4 to 6 most important requirements" in calls[0]["prompt"] and "Cover as many different requirements" in calls[0]["prompt"]
     assert calls[0]["model"] == "claude-haiku-5-5" and calls[0]["effort"] == "low"
     assert calls[0]["json_schema"] is tailor.RANK_SCHEMA
     assert "id=30 |" in calls[0]["prompt"] and "<target_role>\npayments backend\n</target_role>" in calls[0]["prompt"]
 
 
 def test_rank_falls_back_to_default_order_when_nothing_valid(monkeypatch):
-    monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning({"selected": [999]}))
-    assert tailor.rank(None, "x", [cand(i) for i in range(1, 31)]) == list(range(1, 16))
+    monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning({"requirements": [], "selected": [999]}))
+    assert tailor.rank(None, "x", [cand(i) for i in range(1, 31)]) == ([], list(range(1, 16)))
 
 
 # --- write ------------------------------------------------------------------------
@@ -133,7 +138,10 @@ def test_rank_falls_back_to_default_order_when_nothing_valid(monkeypatch):
 
 def test_write_prompt_rules_and_data():
     c = {**cand(7), "facts": facts(7, impact="Load time 10 min to 20 s"), "notes": "Saved $2k/month"}
-    p = tailor.build_write_prompt("Senior backend role", [c])
+    p = tailor.build_write_prompt("Senior backend role", ["FastAPI services", "Testing"], [c])
+    assert "- FastAPI services\n- Testing" in p and '"requirement"' in p
+    assert "Never write two bullets about the same piece of work" in p and "implementation trivia" in p
+    assert "Never stretch a bullet to cover a requirement" in p
     assert "Never invent numbers" in p and "more specific than the PR data" in p
     assert '"[X%]"' in p
     assert "PR id=7 (me/proj #7" in p and "impact: Load time 10 min to 20 s" in p
@@ -150,7 +158,7 @@ def test_clean_bullets_keeps_only_valid_sources_and_text():
         "junk",
     ] + [{"text": f"B{i}", "source_pr_ids": [2]} for i in range(10)]}
     out = tailor.clean_bullets(raw, {1, 2})
-    assert out[0] == {"text": "Built X with Redis.", "source_pr_ids": [1]}
+    assert out[0] == {"text": "Built X with Redis.", "source_pr_ids": [1], "requirement": None}
     assert len(out) == tailor.MAX_BULLETS
 
 
@@ -169,11 +177,13 @@ def test_unverified_numbers(text, expected):
 def test_write_uses_sonnet_with_fallbacks_and_flags_numbers(monkeypatch):
     calls = []
     monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning(
-        {"bullets": [{"text": "Eliminated 504 errors in thing 7", "source_pr_ids": [7]}]}, calls=calls))
-    out = tailor.write(None, "role", [cand(7)])
+        {"bullets": [{"text": "Eliminated 504 errors in thing 7", "source_pr_ids": [7], "requirement": "reliability"}]},
+        calls=calls))
+    out = tailor.write(None, "role", ["Reliability"], [cand(7)])
     assert calls[0]["model"] == "claude-sonnet-5-5" and calls[0]["effort"] == "medium"
     assert calls[0]["fallbacks"] is True and calls[0]["json_schema"] is tailor.WRITE_SCHEMA
-    assert out == [{"text": "Eliminated 504 errors in thing 7", "source_pr_ids": [7], "unverified": ["504"]}]
+    assert out == [{"text": "Eliminated 504 errors in thing 7", "source_pr_ids": [7],
+                    "requirement": "Reliability", "unverified": ["504"]}]  # requirement matched case-insensitively
 
 
 # --- jobs -------------------------------------------------------------------------
@@ -194,8 +204,9 @@ def test_run_job_success_stores_bullets(db, monkeypatch):
     pr = add_pr(db, r, 7)
     monkeypatch.setattr(tailor, "load_anthropic_client", lambda: object())
     monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning(
-        {"bullets": [{"text": "Built thing 7 with Redis", "source_pr_ids": [pr.id]},
-                     {"text": "Second", "source_pr_ids": [pr.id]}]}))
+        {"requirements": ["Redis", "Mentoring"], "selected": [pr.id]},
+        {"bullets": [{"text": "Built thing 7 with Redis", "source_pr_ids": [pr.id], "requirement": "Redis"},
+                     {"text": "Second", "source_pr_ids": [pr.id], "requirement": "made up"}]}))
     v = tailor.create_version(db, u.id, "", "backend", None)
 
     tailor.run_job(v.id)
@@ -203,9 +214,10 @@ def test_run_job_success_stores_bullets(db, monkeypatch):
     db.expire_all()
     v = db.get(ResumeVersion, v.id)
     assert v.status == "success" and v.error_message is None
-    assert [(b.position, b.text, b.original_text, b.source_pr_ids) for b in v.bullets] == [
-        (0, "Built thing 7 with Redis", "Built thing 7 with Redis", [pr.id]),
-        (1, "Second", "Second", [pr.id]),
+    assert v.requirements == ["Redis", "Mentoring"]
+    assert [(b.position, b.text, b.original_text, b.source_pr_ids, b.requirement) for b in v.bullets] == [
+        (0, "Built thing 7 with Redis", "Built thing 7 with Redis", [pr.id], "Redis"),
+        (1, "Second", "Second", [pr.id], None),
     ]
 
 
@@ -213,9 +225,10 @@ def test_regenerate_replaces_bullets(db, monkeypatch):
     u, r = add_user(db)
     pr = add_pr(db, r, 7)
     monkeypatch.setattr(tailor, "load_anthropic_client", lambda: object())
+    rank_reply = {"requirements": ["x"], "selected": [pr.id]}
     monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning(
-        {"bullets": [{"text": "First run", "source_pr_ids": [pr.id]}]},
-        {"bullets": [{"text": "Second run", "source_pr_ids": [pr.id]}]}))
+        rank_reply, {"bullets": [{"text": "First run", "source_pr_ids": [pr.id], "requirement": "x"}]},
+        rank_reply, {"bullets": [{"text": "Second run", "source_pr_ids": [pr.id], "requirement": "x"}]}))
     v = tailor.create_version(db, u.id, "", "backend", None)
     tailor.run_job(v.id)
     tailor.mark_running(db, db.get(ResumeVersion, v.id))
@@ -304,3 +317,8 @@ def test_local_client_ignores_fallbacks():
     summarize.call_anthropic(c, "p", fallbacks=True)
     kind, kwargs = c.calls[0]
     assert kind == "messages" and "fallbacks" not in kwargs and kwargs["model"] == "gemma"
+
+
+def test_empty_requirement_is_uncovered():
+    out = tailor.clean_bullets({"bullets": [{"text": "Built X", "source_pr_ids": [1], "requirement": ""}]}, {1}, ["React"])
+    assert out[0]["requirement"] is None

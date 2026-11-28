@@ -108,7 +108,7 @@ def test_tailor_page_shows_roles_and_count(client, db, user):
     html = client.get("/tailor").text
     for key in ("backend", "frontend", "fullstack", "platform", "custom"):
         assert f'value="{key}"' in html
-    assert "Uses 1 synced PR." in html
+    assert "Uses 1 synced PR · 20 of 20 generations left today." in html
 
 
 def test_create_with_preset_starts_job(client, db, user, submitted):
@@ -242,3 +242,85 @@ def test_saving_notes_marks_them_as_the_users(client, db, user):
 def test_history_flags_prs_without_facts(client, db, user):
     add_pr(db, user, 1, with_facts=False)
     assert "Not used for tailoring yet" in client.get("/history").text
+
+
+# --- rate limits ----------------------------------------------------------------------
+
+
+def test_one_generation_at_a_time(client, db, user, submitted):
+    add_pr(db, user, 1)
+    add_version(db, user, status="running")  # still being written
+    resp = client.post("/tailor", data={"preset": "backend"})
+    assert resp.status_code == 429 and "still being written" in resp.text
+    assert submitted == []
+
+
+def test_daily_limit_counts_runs_including_deleted_versions(client, db, user, submitted, monkeypatch):
+    from app.models import TailorRun
+
+    monkeypatch.setattr(tailor, "DAILY_LIMIT", 2)
+    add_pr(db, user, 1)
+    for _ in range(2):
+        assert client.post("/tailor", data={"preset": "backend"}).status_code == 303
+        db.query(ResumeVersion).update({"status": "success"})  # pretend the job finished
+        db.commit()
+    assert db.query(TailorRun).count() == 2
+    for v in db.query(ResumeVersion).all():
+        client.post(f"/tailor/{v.id}/delete")  # deleting doesn't give runs back
+    resp = client.post("/tailor", data={"preset": "backend"})
+    assert resp.status_code == 429 and "limit of 2 generations in 24 hours" in resp.text
+    assert len(submitted) == 2
+
+
+def test_old_runs_dont_count(client, db, user, submitted, monkeypatch):
+    from datetime import timedelta
+
+    from app.models import TailorRun
+
+    monkeypatch.setattr(tailor, "DAILY_LIMIT", 1)
+    add_pr(db, user, 1)
+    db.add(TailorRun(user_id=user.id, created_at=datetime.now(UTC) - timedelta(hours=25)))
+    db.commit()
+    assert client.post("/tailor", data={"preset": "backend"}).status_code == 303
+
+
+def test_regenerate_respects_daily_limit(client, db, user, submitted, monkeypatch):
+    monkeypatch.setattr(tailor, "DAILY_LIMIT", 0)
+    pr, _ = add_pr(db, user, 1)
+    v = add_version(db, user, bullets=[("x", [pr.id], [])])
+    resp = client.post(f"/tailor/{v.id}/regenerate")
+    assert resp.headers["location"] == f"/tailor/{v.id}?limit=daily" and submitted == []
+    db.expire_all()
+    assert db.get(ResumeVersion, v.id).status == "success"  # untouched
+    assert "limit of 0 generations" in client.get(f"/tailor/{v.id}?limit=daily").text
+
+
+def test_limit_param_only_shows_known_messages(client, db, user):
+    v = add_version(db, user)
+    html = client.get(f"/tailor/{v.id}?limit=<script>hi</script>").text
+    assert "<script>hi" not in html and "notice-warn" not in html
+
+
+# --- coverage --------------------------------------------------------------------------
+
+
+def test_version_page_shows_requirement_coverage(client, db, user):
+    pr, _ = add_pr(db, user, 7)
+    v = add_version(db, user, bullets=[("Built React UI", [pr.id], []), ("Shipped API", [pr.id], [])])
+    v.requirements = ["React frontend", "FastAPI services", "Mentoring"]
+    v.bullets[0].requirement = "React frontend"
+    v.bullets[1].requirement = "react frontend"
+    db.commit()
+
+    html = client.get(f"/tailor/{v.id}").text
+
+    assert "What the role asks for" in html and "1 of 3 covered by your PRs" in html
+    assert "bullet 1, 2" in html
+    assert html.count("no evidence in your PRs") == 2
+    assert '<div class="req-tag">React frontend</div>' in html
+
+
+def test_version_without_requirements_has_no_coverage_box(client, db, user):
+    pr, _ = add_pr(db, user, 7)
+    v = add_version(db, user, bullets=[("x", [pr.id], [])])
+    assert "What the role asks for" not in client.get(f"/tailor/{v.id}").text

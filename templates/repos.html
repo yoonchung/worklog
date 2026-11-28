@@ -22,10 +22,11 @@
     .actions { display: flex; align-items: center; gap: 12px; }
     .sync-status { font-size: inherit; color: #666; }
     .add-form { display: flex; gap: 8px; }
-    .add-form input[type=text] { flex: 1; padding: 6px 10px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
+    .add-form input[type=text], .add-form select { flex: 1; padding: 6px 10px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
     .add-form button[type=submit] { padding: 6px 16px; background: #2ea44f; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; }
     .add-form button[type=submit]:hover { background: #22863a; }
     .empty { color: #666; font-size: 14px; }
+    .no-access { color: #9a6700; font-size: 13px; margin-top: 4px; }
     h2 { font-size: 16px; margin-bottom: 12px; }
     .status-success { color: #1a7f37; }
     .status-error { color: #cf222e; }
@@ -54,7 +55,11 @@
     <tbody>
       {% for repo in repos %}
       <tr id="row-{{ repo.id }}">
-        <td><a href="https://github.com/{{ repo.full_name }}" target="_blank">{{ repo.full_name }}</a></td>
+        <td><a href="https://github.com/{{ repo.full_name }}" target="_blank">{{ repo.full_name }}</a>
+          {% if repo.id in no_access_ids %}
+          <div class="no-access">WorkLog can't read this repo, so syncing will fail.{% if install_url %} <a href="{{ install_url }}">Give access on GitHub</a>{% endif %}</div>
+          {% endif %}
+        </td>
         <td id="synced-{{ repo.id }}">{{ repo.last_synced_at.strftime("%Y-%m-%d %H:%M") if repo.last_synced_at else "Never" }}</td>
         <td>
           <div class="actions">
@@ -75,10 +80,29 @@
   {% endif %}
 
   <h2>Connect a repository</h2>
+  {% if available_repos is none %}
+  {# Couldn't list the App's repositories (e.g. older sign-in): type it instead. #}
   <form class="add-form" method="post" action="/repos">
     <input type="text" name="full_name" placeholder="owner/repo" required>
     <button type="submit">Connect</button>
   </form>
+  {% elif available_repos %}
+  <form class="add-form" method="post" action="/repos">
+    <select name="full_name" required>
+      {% for name in available_repos %}
+      <option value="{{ name }}">{{ name }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">Connect</button>
+  </form>
+  {% elif not has_any_access %}
+  <p class="empty">WorkLog can't see any of your repositories yet. Choose which ones it may read; it only gets read-only access to pull requests.</p>
+  {% else %}
+  <p class="empty">All the repositories you've shared with WorkLog are connected.</p>
+  {% endif %}
+  {% if install_url %}
+  <p class="activity-note"><a href="{{ install_url }}">{{ "Choose repositories on GitHub" if not has_any_access else "Change which repositories WorkLog can read" }}</a></p>
+  {% endif %}
   <script>
     async function syncRepo(id, btn) {
       const status = document.getElementById(`sync-status-${id}`);

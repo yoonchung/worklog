@@ -93,7 +93,8 @@
           status.textContent = data.detail || "Error";
           status.style.color = "#c0392b";
         } else {
-          status.textContent = `${data.synced} synced, ${data.skipped} skipped`;
+          status.textContent = `${data.synced} new, ${data.already_summarized ?? 0} already summarized` +
+            (data.skipped ? `, ${data.skipped} failed` : "");
           status.style.color = "#1a7f37";
           document.getElementById(`synced-${id}`).textContent = new Date().toISOString().slice(0, 16).replace("T", " ");
         }

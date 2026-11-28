@@ -52,8 +52,9 @@ class ResumeBullet(Base):
     # pull_requests.id values the bullet was written from. Not a foreign key:
     # a PR can disappear (repo disconnected) while the saved bullet stays.
     source_pr_ids = Column(JSON, nullable=False, default=list)
-    # Numbers in the text that don't appear in the source PRs or the user's
-    # notes, e.g. ["504"]. Shown as "check this" so invented details get caught.
+    # Numbers or technology names in the text that don't appear in the source
+    # PRs or the user's notes, e.g. ["504", "React"]. Shown as "check this" so
+    # invented details get caught.
     unverified = Column(JSON, nullable=False, default=list)
     requirement = Column(String(200), nullable=True)  # one of the version's requirements
 

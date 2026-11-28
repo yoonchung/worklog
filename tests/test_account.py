@@ -106,7 +106,11 @@ def test_nav_links_to_account(client, db, path, monkeypatch):
 
     monkeypatch.setattr(repos, "_list_accessible_repos", no_listing)
     login(client, make_user(db, 1, "me"))
-    assert '<a href="/account">Account</a>' in client.get(path).text
+    html = client.get(path).text
+    assert 'href="/account"' in html and ">Account</a>" in html
+    # exactly one nav item is marked as the current page: the one for this path
+    assert html.count('aria-current="page"') == 1
+    assert f'<a href="{path}" aria-current="page">' in html
 
 
 # --- deletion -----------------------------------------------------------------

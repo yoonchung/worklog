@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}WorkLog{% endblock %} · WorkLog</title>
+  <link rel="stylesheet" href="/static/app.css?v={{ css_version }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  {% set nav_items = [("repos", "/repos", "Repositories"), ("summaries", "/summaries", "Summaries"), ("export", "/export", "Export"), ("account", "/account", "Account")] %}
+  <header class="site">
+    <div class="wrap">
+      <a class="brand" href="/repos">Work<span>Log</span></a>
+      <nav class="app-nav" aria-label="Main">
+        {% for key, href, label in nav_items %}
+        <a href="{{ href }}"{% if active == key %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+      <span class="header-spacer"></span>
+      <div class="header-user">
+        <span class="username">{{ user.github_username }}</span>
+        <form method="post" action="/auth/logout">
+          <button type="submit" class="btn btn-ghost btn-sm">Log out</button>
+        </form>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap app-main">
+    {% block content %}{% endblock %}
+  </main>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>

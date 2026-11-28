@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse
-from fastapi.templating import Jinja2Templates
+from app.templating import templates
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
@@ -18,7 +18,6 @@ if _SCRIPTS_DIR not in sys.path:
 from summarize import LLMUnavailable, call_anthropic, load_anthropic_client
 
 router = APIRouter(prefix="/export")
-templates = Jinja2Templates(directory="templates")
 
 POLISH_MODEL = "claude-haiku-4-5"
 POLISH_MAX_TOKENS = 1024

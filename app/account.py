@@ -3,7 +3,7 @@ import logging
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
+from app.templating import templates
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -21,7 +21,6 @@ from app.models import PullRequest, Repository, Summary, User
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/account")
-templates = Jinja2Templates(directory="templates")
 
 GITHUB_INSTALLATIONS_URL = "https://github.com/settings/installations"
 

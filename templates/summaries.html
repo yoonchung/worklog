@@ -1,125 +1,75 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>WorkLog — Summaries</title>
+{% extends "app_base.html" %}
+{% set active = "summaries" %}
+{% block title %}Summaries{% endblock %}
+
+{% block head %}
   <style>
-    body { font-family: sans-serif; font-size: 14px; max-width: 860px; margin: 40px auto; padding: 0 16px; color: #222; }
-    nav { margin-bottom: 28px; }
-    nav a { margin-right: 16px; color: #0969da; text-decoration: none; font-size: 14px; }
-    nav a:hover { text-decoration: underline; }
-    h1 { margin-bottom: 4px; }
-    .user { color: #666; margin-bottom: 28px; font-size: 14px; }
-    .empty { color: #666; font-size: 14px; }
-
-    .card {
-      border: 1px solid #d0d7de;
-      border-radius: 6px;
-      padding: 16px 20px;
-      margin-bottom: 20px;
-      background: #fff;
-      transition: border-color 0.15s;
-    }
-    .card.resume-worthy { border-color: #1a7f37; background: #f6fff8; }
-
-    .card-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 12px;
-      margin-bottom: 10px;
-    }
-    .meta { flex: 1; min-width: 0; }
-    .repo { font-size: 12px; color: #666; margin-bottom: 2px; }
-    .pr-title { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .date { font-size: 12px; color: #888; margin-top: 2px; }
-
-    .toggle-btn {
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      font-size: 13px;
-      padding: 4px 10px;
-      border: 1px solid #d0d7de;
-      border-radius: 4px;
-      background: #f6f8fa;
-      cursor: pointer;
-      color: #444;
-      white-space: nowrap;
-    }
-    .toggle-btn:hover { background: #eaeef2; }
-    .toggle-btn.active { background: #dafbe1; border-color: #1a7f37; color: #1a7f37; font-weight: 600; }
-    .toggle-btn .star { font-size: 15px; }
-
-    .summary-text {
-      font-size: 14px;
-      line-height: 1.6;
-      color: #333;
-      margin-bottom: 14px;
-      white-space: pre-wrap;
-    }
-
-    .notes-section { display: flex; flex-direction: column; gap: 6px; }
-    .notes-label { font-size: 12px; color: #666; font-weight: 600; letter-spacing: 0.03em; }
-    .notes-row { display: flex; gap: 8px; align-items: flex-end; }
-    .notes-input {
-      flex: 1;
-      font-size: 13px;
-      font-family: inherit;
-      padding: 6px 8px;
-      border: 1px solid #d0d7de;
-      border-radius: 4px;
-      resize: vertical;
-      min-height: 52px;
-      color: #333;
-    }
-    .notes-input:focus { outline: none; border-color: #0969da; box-shadow: 0 0 0 2px rgba(9,105,218,0.15); }
-    .save-btn {
-      padding: 6px 14px;
-      font-size: 13px;
-      background: #0969da;
-      color: #fff;
-      border: none;
-      border-radius: 4px;
-      cursor: pointer;
-      white-space: nowrap;
-      align-self: flex-end;
-    }
-    .save-btn:hover { background: #0860ca; }
-    .save-status { font-size: 12px; color: #1a7f37; height: 16px; }
+    .filters { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+    .filters button { font: inherit; font-size: 13px; font-weight: 600; padding: 5px 12px; border: none; background: var(--card); color: var(--muted); cursor: pointer; }
+    .filters button + button { border-left: 1px solid var(--border); }
+    .filters button[aria-pressed="true"] { background: var(--bg-soft); color: var(--text); }
+    .summary-card { padding: 18px 20px; transition: border-color 0.15s; }
+    .summary-card.resume-worthy { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+    .summary-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+    .summary-meta { font-size: 13px; color: var(--muted); }
+    .summary-meta a { color: var(--muted); }
+    .summary-title { font-weight: 600; margin: 2px 0 0; }
+    .summary-text { margin: 12px 0 14px; font-size: 15px; }
+    .star-btn { flex-shrink: 0; }
+    .star-btn .star { font-size: 15px; line-height: 1; }
+    .star-btn.active { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+    details.notes summary { cursor: pointer; font-size: 13px; color: var(--muted); font-weight: 600; list-style: none; }
+    details.notes summary::-webkit-details-marker { display: none; }
+    details.notes summary::before { content: "▸ "; }
+    details.notes[open] summary::before { content: "▾ "; }
+    .notes-row { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
+    .save-status { font-size: 13px; color: var(--accent); min-height: 18px; margin-top: 4px; }
+    .hidden { display: none; }
   </style>
-</head>
-<body>
-  <nav>
-    <a href="/repos">Repositories</a>
-    <a href="/summaries">Summaries</a>
-    <a href="/export">Export</a>
-    <a href="/account">Account</a>
-    <form method="post" action="/auth/logout" style="display:inline; float:right; margin:0">
-      <button type="submit" style="background:none; border:none; padding:0; color:#0969da; cursor:pointer; font:inherit; font-size:14px">Log out</button>
-    </form>
-  </nav>
+{% endblock %}
 
-  <h1>Summaries</h1>
-  <p class="user">Logged in as <strong>{{ user.github_username }}</strong></p>
+{% block content %}
+  {% set starred = summaries | selectattr("is_resume_worthy") | list | length %}
+  <div class="page-head">
+    <div>
+      <h1>Summaries</h1>
+      <p class="page-sub">Star the ones worth keeping; they show up on the Export page. Add notes with context GitHub doesn't have, like impact or numbers.</p>
+    </div>
+    {% if summaries %}
+    <div class="filters" role="group" aria-label="Filter summaries">
+      <button type="button" aria-pressed="true" data-filter="all" onclick="setFilter('all')">All <span class="muted">{{ summaries | length }}</span></button>
+      <button type="button" aria-pressed="false" data-filter="starred" onclick="setFilter('starred')">Starred <span class="muted" id="starredCount">{{ starred }}</span></button>
+    </div>
+    {% endif %}
+  </div>
 
   {% if not summaries %}
-  <p class="empty">No summaries yet. Sync a repository from the <a href="/repos">Repositories</a> page to get started.</p>
+  <div class="card empty-state">
+    <h2>No summaries yet</h2>
+    <p>Connect a repository and sync it. Each merged PR you opened gets a summary here.</p>
+    <a class="btn btn-primary" href="/repos">Go to Repositories</a>
+  </div>
   {% endif %}
 
+  <p class="empty hidden" id="noStarred">Nothing starred yet. Star summaries worth putting on your resume.</p>
+
   {% for s in summaries %}
-  <div class="card {% if s.is_resume_worthy %}resume-worthy{% endif %}" id="card-{{ s.id }}">
-    <div class="card-header">
-      <div class="meta">
-        <div class="repo">{{ s.pull_request.repository.full_name }}</div>
-        <div class="pr-title" title="{{ s.pull_request.title }}">{{ s.pull_request.title }}</div>
-        <div class="date">{{ s.generated_at.strftime("%Y-%m-%d") }}</div>
+  {% set pr = s.pull_request %}
+  <div class="card summary-card {% if s.is_resume_worthy %}resume-worthy{% endif %}" id="card-{{ s.id }}">
+    <div class="summary-head">
+      <div>
+        <div class="summary-meta">
+          {{ pr.repository.full_name }} ·
+          <a href="https://github.com/{{ pr.repository.full_name }}/pull/{{ pr.github_pr_number }}" target="_blank" rel="noopener">#{{ pr.github_pr_number }}</a>
+          {% if pr.merged_at %}· merged {{ pr.merged_at.strftime("%b %-d, %Y") }}{% endif %}
+        </div>
+        <p class="summary-title" title="{{ pr.title }}">{{ pr.title }}</p>
       </div>
       <button
-        class="toggle-btn {% if s.is_resume_worthy %}active{% endif %}"
+        class="btn btn-sm star-btn toggle-btn {% if s.is_resume_worthy %}active{% endif %}"
         id="toggle-{{ s.id }}"
         onclick="toggleResumeWorthy({{ s.id }}, this)"
+        aria-pressed="{{ 'true' if s.is_resume_worthy else 'false' }}"
         title="Mark as resume worthy"
       >
         <span class="star">{% if s.is_resume_worthy %}★{% else %}☆{% endif %}</span>
@@ -129,22 +79,44 @@
 
     <div class="summary-text">{{ s.summary_text }}</div>
 
-    <div class="notes-section">
-      <div class="notes-label">Notes</div>
+    <details class="notes"{% if s.user_notes %} open{% endif %}>
+      <summary>Notes</summary>
       <div class="notes-row">
         <textarea
           class="notes-input"
           id="notes-{{ s.id }}"
+          rows="2"
           placeholder="Add context that GitHub doesn't capture…"
         >{{ s.user_notes or "" }}</textarea>
-        <button class="save-btn" onclick="saveNotes({{ s.id }})">Save</button>
+        <button class="btn btn-sm" onclick="saveNotes({{ s.id }})">Save</button>
       </div>
       <div class="save-status" id="status-{{ s.id }}"></div>
-    </div>
+    </details>
   </div>
   {% endfor %}
+{% endblock %}
 
+{% block scripts %}
   <script>
+    let currentFilter = "all";
+
+    function applyFilter() {
+      let visible = 0;
+      document.querySelectorAll(".summary-card").forEach(card => {
+        const show = currentFilter === "all" || card.classList.contains("resume-worthy");
+        card.classList.toggle("hidden", !show);
+        if (show) visible++;
+      });
+      const empty = document.getElementById("noStarred");
+      if (empty) empty.classList.toggle("hidden", !(currentFilter === "starred" && visible === 0));
+    }
+
+    function setFilter(name) {
+      currentFilter = name;
+      document.querySelectorAll(".filters button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.filter === name)));
+      applyFilter();
+    }
+
     async function patch(id, body) {
       const resp = await fetch(`/summaries/${id}`, {
         method: "PATCH",
@@ -155,13 +127,16 @@
     }
 
     async function toggleResumeWorthy(id, btn) {
-      const isActive = btn.classList.contains("active");
-      const next = !isActive;
+      const next = !btn.classList.contains("active");
       try {
         await patch(id, { is_resume_worthy: next });
         btn.classList.toggle("active", next);
+        btn.setAttribute("aria-pressed", String(next));
         btn.querySelector(".star").textContent = next ? "★" : "☆";
         document.getElementById(`card-${id}`).classList.toggle("resume-worthy", next);
+        const count = document.getElementById("starredCount");
+        if (count) count.textContent = String(Number(count.textContent) + (next ? 1 : -1));
+        applyFilter();
       } catch {
         alert("Failed to update. Please try again.");
       }
@@ -172,13 +147,13 @@
       const status = document.getElementById(`status-${id}`);
       try {
         await patch(id, { user_notes: notes });
+        status.style.color = "var(--accent)";
         status.textContent = "Saved";
         setTimeout(() => (status.textContent = ""), 2000);
       } catch {
         status.textContent = "Error saving";
-        status.style.color = "#cf222e";
+        status.style.color = "var(--danger)";
       }
     }
   </script>
-</body>
-</html>
+{% endblock %}

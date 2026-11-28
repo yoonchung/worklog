@@ -2,7 +2,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
+from app.templating import templates
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 
@@ -11,7 +11,6 @@ from app.dependencies import get_current_user
 from app.models import PullRequest, Repository, Summary, User
 
 router = APIRouter(prefix="/summaries")
-templates = Jinja2Templates(directory="templates")
 
 
 @router.get("", response_class=HTMLResponse)

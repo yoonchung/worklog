@@ -1,113 +1,179 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>WorkLog — Repositories</title>
+{% extends "app_base.html" %}
+{% set active = "repos" %}
+{% block title %}Repositories{% endblock %}
+
+{% block head %}
   <style>
-    body { font-family: sans-serif; font-size: 14px; max-width: 800px; margin: 40px auto; padding: 0 16px; color: #222; }
-    nav { margin-bottom: 28px; }
-    nav a { margin-right: 16px; color: #0969da; text-decoration: none; font-size: 14px; }
-    nav a:hover { text-decoration: underline; }
-    h1 { margin-bottom: 8px; }
-    .user { color: #666; font-size: 14px; margin-bottom: 28px; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 32px; }
-    th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid #ddd; font-size: 14px; }
-    th { background: #f5f5f5; }
-    form.inline { display: inline; }
-    button.delete { color: #c0392b; background: none; border: none; cursor: pointer; padding: 0; font-size: inherit; font-family: inherit; }
-    button.delete:hover { text-decoration: underline; }
-    button.sync { color: #0969da; background: none; border: none; cursor: pointer; padding: 0; font-size: inherit; font-family: inherit; }
-    button.sync:hover { text-decoration: underline; }
-    button.sync:disabled { color: #888; cursor: default; text-decoration: none; }
-    .actions { display: flex; align-items: center; gap: 12px; }
-    .sync-status { font-size: inherit; color: #666; }
-    .add-form { display: flex; gap: 8px; }
-    .add-form input[type=text], .add-form select { flex: 1; padding: 6px 10px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
-    .add-form button[type=submit] { padding: 6px 16px; background: #2ea44f; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; }
-    .add-form button[type=submit]:hover { background: #22863a; }
-    .empty { color: #666; font-size: 14px; }
-    .no-access { color: #9a6700; font-size: 13px; margin-top: 4px; }
-    h2 { font-size: 16px; margin-bottom: 12px; }
-    .status-success { color: #1a7f37; }
-    .status-error { color: #cf222e; }
-    .status-running { color: #9a6700; }
-    .activity-note { color: #666; font-size: 13px; margin-bottom: 12px; }
+    .sync-cell { display: flex; align-items: center; gap: 10px; }
+    .sync-status { font-size: 13px; color: var(--muted); }
+    .connect-card .card-body { display: flex; flex-direction: column; gap: 10px; }
+    .connect-card .help { margin: 0; font-size: 13px; color: var(--muted); }
+    .onboarding { max-width: 640px; }
+    .onboarding .card-body { padding: 8px 24px; }
   </style>
-</head>
-<body>
-  <nav>
-    <a href="/repos">Repositories</a>
-    <a href="/summaries">Summaries</a>
-    <a href="/export">Export</a>
-    <a href="/account">Account</a>
-    <form method="post" action="/auth/logout" style="display:inline; float:right; margin:0">
-      <button type="submit" style="background:none; border:none; padding:0; color:#0969da; cursor:pointer; font:inherit; font-size:14px">Log out</button>
-    </form>
-  </nav>
+{% endblock %}
 
-  <h1>Repositories</h1>
-  <p class="user">Logged in as <strong>{{ user.github_username }}</strong></p>
-
-  {% if repos %}
-  <table>
-    <thead>
-      <tr>
-        <th>Repository</th>
-        <th>Last synced</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for repo in repos %}
-      <tr id="row-{{ repo.id }}">
-        <td><a href="https://github.com/{{ repo.full_name }}" target="_blank">{{ repo.full_name }}</a>
-          {% if repo.id in no_access_ids %}
-          <div class="no-access">WorkLog can't read this repo, so syncing will fail.{% if install_url %} <a href="{{ install_url }}">Give access on GitHub</a>{% endif %}</div>
-          {% endif %}
-        </td>
-        <td id="synced-{{ repo.id }}">{{ repo.last_synced_at.strftime("%Y-%m-%d %H:%M") if repo.last_synced_at else "Never" }}</td>
-        <td>
-          <div class="actions">
-            <button class="sync" id="sync-{{ repo.id }}" onclick="syncRepo({{ repo.id }})">Sync</button>
-            <span class="sync-status" id="sync-status-{{ repo.id }}"></span>
-            <form class="inline" method="post" action="/repos/{{ repo.id }}/delete"
-                  onsubmit="return confirm('Disconnect {{ repo.full_name }}?')">
-              <button class="delete" type="submit">Disconnect</button>
-            </form>
-          </div>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p class="empty">No repositories connected yet.</p>
-  {% endif %}
-
-  <h2>Connect a repository</h2>
+{% macro connect_form() %}
   {% if available_repos is none %}
   {# Couldn't list the App's repositories (e.g. older sign-in): type it instead. #}
-  <form class="add-form" method="post" action="/repos">
+  <form class="inline-form" method="post" action="/repos">
     <input type="text" name="full_name" placeholder="owner/repo" required>
-    <button type="submit">Connect</button>
+    <button type="submit" class="btn btn-primary">Connect</button>
   </form>
   {% elif available_repos %}
-  <form class="add-form" method="post" action="/repos">
-    <select name="full_name" required>
+  <form class="inline-form" method="post" action="/repos">
+    <select name="full_name" required aria-label="Repository to connect">
       {% for name in available_repos %}
       <option value="{{ name }}">{{ name }}</option>
       {% endfor %}
     </select>
-    <button type="submit">Connect</button>
+    <button type="submit" class="btn btn-primary">Connect</button>
   </form>
-  {% elif not has_any_access %}
-  <p class="empty">WorkLog can't see any of your repositories yet. Choose which ones it may read; it only gets read-only access to pull requests.</p>
+  {% endif %}
+{% endmacro %}
+
+{% block content %}
+  {% if not repos %}
+  {# ---------- first run: guide through the setup steps ---------- #}
+  <div class="page-head">
+    <div>
+      <h1>Welcome, {{ user.github_username }}</h1>
+      <p class="page-sub">Three steps and WorkLog starts summarizing your pull requests.</p>
+    </div>
+  </div>
+  <div class="card onboarding">
+    <div class="card-body">
+      <ol class="steps-list">
+        <li class="{{ 'done' if has_any_access or available_repos is none else 'current' }}">
+          <span class="num">1</span>
+          <div>
+            <h3>Choose which repositories WorkLog can read</h3>
+            {% if has_any_access or available_repos is none %}
+            <p>Done. {% if install_url %}<a href="{{ install_url }}">Change which repositories</a>{% endif %}</p>
+            {% else %}
+            <p>WorkLog can't see any of your repositories yet. It only gets read-only access to pull requests, on the repositories you pick.</p>
+            {% if install_url %}<p><a class="btn btn-primary btn-sm" href="{{ install_url }}">Choose repositories on GitHub</a></p>{% endif %}
+            {% endif %}
+          </div>
+        </li>
+        <li class="{{ 'current' if has_any_access or available_repos is none else '' }}">
+          <span class="num">2</span>
+          <div>
+            <h3>Connect a repository</h3>
+            {% if has_any_access or available_repos is none %}
+            <p>Pick one of the repositories you shared.</p>
+            {{ connect_form() }}
+            {% else %}
+            <p>After step 1, your repositories show up here.</p>
+            {% endif %}
+          </div>
+        </li>
+        <li>
+          <span class="num">3</span>
+          <div>
+            <h3>Sync</h3>
+            <p>WorkLog summarizes each merged PR you opened, then checks for new ones every night.</p>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </div>
+
   {% else %}
-  <p class="empty">All the repositories you've shared with WorkLog are connected.</p>
+  {# ---------- connected repositories ---------- #}
+  <div class="page-head">
+    <div>
+      <h1>Repositories</h1>
+      <p class="page-sub">Repositories sync automatically every night. Sync now to pick up new PRs right away.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Repository</th>
+          <th class="hide-sm">Last synced</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for repo in repos %}
+        <tr id="row-{{ repo.id }}">
+          <td>
+            <a class="repo-link" href="https://github.com/{{ repo.full_name }}" target="_blank" rel="noopener">{{ repo.full_name }}</a>
+            {% if repo.id in no_access_ids %}
+            <div class="inline-warn">WorkLog can't read this repo, so syncing will fail.{% if install_url %} <a href="{{ install_url }}">Give access on GitHub</a>{% endif %}</div>
+            {% endif %}
+          </td>
+          <td class="hide-sm muted num" id="synced-{{ repo.id }}">{{ repo.last_synced_at.strftime("%Y-%m-%d %H:%M") if repo.last_synced_at else "Never" }}</td>
+          <td>
+            <div class="row-actions">
+              <span class="sync-status" id="sync-status-{{ repo.id }}"></span>
+              <button class="btn btn-sm" id="sync-{{ repo.id }}" onclick="syncRepo({{ repo.id }})">Sync</button>
+              <form method="post" action="/repos/{{ repo.id }}/delete"
+                    data-confirm="Disconnect {{ repo.full_name }}? Its pull requests and summaries will be deleted from WorkLog."
+                    onsubmit="return confirm(this.dataset.confirm)">
+                <button class="btn btn-ghost btn-sm danger" type="submit">Disconnect</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="section-title">Connect a repository</h2>
+  <div class="card connect-card">
+    <div class="card-body">
+      {% if available_repos is none or available_repos %}
+      {{ connect_form() }}
+      {% elif not has_any_access %}
+      <p class="help">WorkLog can't see any of your repositories yet. Choose which ones it may read; it only gets read-only access to pull requests.</p>
+      {% else %}
+      <p class="help">All the repositories you've shared with WorkLog are connected.</p>
+      {% endif %}
+      {% if install_url %}
+      <p class="help"><a href="{{ install_url }}">{{ "Choose repositories on GitHub" if not has_any_access else "Change which repositories WorkLog can read" }}</a></p>
+      {% endif %}
+    </div>
+  </div>
+
+  <h2 class="section-title">Sync activity</h2>
+  {% if sync_logs %}
+  <div class="card">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Repository</th>
+          <th class="hide-sm">Started</th>
+          <th>Result</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in sync_logs %}
+        <tr>
+          <td>{{ log.repository.full_name }}</td>
+          <td class="hide-sm muted num">{{ log.synced_at.strftime("%Y-%m-%d %H:%M") }}</td>
+          <td class="num">{% if log.status == "running" %}{{ log.prs_synced + log.prs_skipped }}{% if log.prs_total is not none %} of {{ log.prs_total }}{% endif %} so far{% else %}{{ log.prs_synced }} new{% if log.prs_skipped %}, {{ log.prs_skipped }} failed{% endif %}{% endif %}</td>
+          <td>
+            <span class="badge badge-{{ log.status }}"{% if log.error_message %} title="{{ log.error_message }}"{% endif %}>{{ log.status }}</span>
+            {% if log.status == "error" and log.error_message %}<div class="muted small">{{ log.error_message }}</div>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">No syncs yet. Click Sync above, or wait for the nightly run.</p>
   {% endif %}
-  {% if install_url %}
-  <p class="activity-note"><a href="{{ install_url }}">{{ "Choose repositories on GitHub" if not has_any_access else "Change which repositories WorkLog can read" }}</a></p>
   {% endif %}
+{% endblock %}
+
+{% block scripts %}
   <script>
     // Sync runs in the background on the server: the button starts it, then
     // this polls /sync-status until it finishes.
@@ -127,15 +193,15 @@
 
     function render(id, s) {
       if (s.status === "running") {
-        show(id, s.total == null ? "Finding your PRs…" : `${s.synced + s.skipped} of ${s.total} summarized`, "#666");
+        show(id, s.total == null ? "Finding your PRs…" : `${s.synced + s.skipped} of ${s.total} summarized`, "var(--muted)");
       } else if (s.status === "success") {
         const text = s.total === 0 ? "Up to date" : `${s.synced} new` + (s.skipped ? `, ${s.skipped} failed` : "");
-        show(id, text, s.skipped ? "#9a6700" : "#1a7f37");
+        show(id, text, s.skipped ? "var(--warn)" : "var(--accent)");
         if (s.finished_at) {
           document.getElementById(`synced-${id}`).textContent = new Date(s.finished_at).toISOString().slice(0, 16).replace("T", " ");
         }
       } else if (s.status === "error") {
-        show(id, s.error || "Sync failed", "#c0392b");
+        show(id, s.error || "Sync failed", "var(--danger)");
       }
     }
 
@@ -144,14 +210,14 @@
       try {
         while (true) {
           const resp = await fetch(`/repos/${id}/sync-status`);
-          if (!resp.ok) { show(id, "Couldn't check sync status", "#c0392b"); return; }
+          if (!resp.ok) { show(id, "Couldn't check sync status", "var(--danger)"); return; }
           const s = await resp.json();
           render(id, s);
           if (s.status !== "running") return;
           await new Promise(r => setTimeout(r, POLL_MS));
         }
       } catch (e) {
-        show(id, "Couldn't check sync status", "#c0392b");
+        show(id, "Couldn't check sync status", "var(--danger)");
       } finally {
         setBusy(id, false);
       }
@@ -159,7 +225,7 @@
 
     async function syncRepo(id) {
       setBusy(id, true);
-      show(id, "", "#666");
+      show(id, "", "var(--muted)");
       try {
         const resp = await fetch(`/repos/${id}/sync`, { method: "POST" });
         const data = await resp.json();
@@ -167,9 +233,9 @@
           render(id, data);
           return poll(id);
         }
-        show(id, data.detail || "Error", "#c0392b");
+        show(id, data.detail || "Error", "var(--danger)");
       } catch (e) {
-        show(id, "Request failed", "#c0392b");
+        show(id, "Request failed", "var(--danger)");
       }
       setBusy(id, false);
     }
@@ -179,31 +245,4 @@
     {% endfor %}
   </script>
 
-  <h2>Sync Activity</h2>
-  <p class="activity-note">Repositories sync automatically every 24 hours.</p>
-  {% if sync_logs %}
-  <table>
-    <thead>
-      <tr>
-        <th>Repository</th>
-        <th>When</th>
-        <th>Result</th>
-        <th>Status</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for log in sync_logs %}
-      <tr>
-        <td>{{ log.repository.full_name }}</td>
-        <td>{{ log.synced_at.strftime("%Y-%m-%d %H:%M") }}</td>
-        <td>{% if log.status == "running" %}{{ log.prs_synced + log.prs_skipped }}{% if log.prs_total is not none %} of {{ log.prs_total }}{% endif %} so far{% else %}{{ log.prs_synced }} new{% if log.prs_skipped %}, {{ log.prs_skipped }} failed{% endif %}{% endif %}</td>
-        <td class="status-{{ log.status }}"{% if log.error_message %} title="{{ log.error_message }}"{% endif %}>{{ log.status }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-  <p class="empty">No sync runs yet. The first auto-sync will run within 24 hours of connecting a repository.</p>
-  {% endif %}
-</body>
-</html>
+{% endblock %}

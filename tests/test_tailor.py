@@ -323,3 +323,41 @@ def test_local_client_ignores_fallbacks():
 def test_empty_requirement_is_uncovered():
     out = tailor.clean_bullets({"bullets": [{"text": "Built X", "source_pr_ids": [1], "requirement": ""}]}, {1}, ["React"])
     assert out[0]["requirement"] is None
+
+
+# --- technology-name check -------------------------------------------------------------
+
+SRC = [{"title": "Add web app", "number": 5, "notes": "",
+        "facts": {"what": "FastAPI app with Jinja2 templates", "technologies": ["FastAPI", "PostgreSQL", "Next.js", "Python"]}}]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Delivered a FastAPI backend and React frontend", ["React"]),     # the real Qwen miss
+    ("Built handlers that react to webhook events", []),               # verb, not the framework
+    ("Stored history in Postgres", []),                                # alias of PostgreSQL
+    ("Rendered pages with Next.js", []),
+    ("Wrote the client in JavaScript", ["JavaScript"]),                # not also "Java"
+    ("Ported the worker to Golang", ["Golang"]),
+    ("Let users go back to edit", []),                                 # "go" the verb
+    ("Deployed on AWS with Kubernetes", ["AWS", "Kubernetes"]),
+    ("Built a [React?] UI", []),                                       # placeholders are fine
+    ("Used Python and FastAPI", []),
+])
+def test_unverified_technologies(text, expected):
+    assert tailor.unverified_technologies(text, SRC) == expected
+
+
+def test_technology_from_another_pr_is_flagged():
+    # "LM Studio" appears in the user's other PRs but not in this bullet's sources
+    assert tailor.unverified_technologies("Ran models locally with LM Studio", SRC, ["LM Studio", "FastAPI"]) == ["LM Studio"]
+
+
+def test_claims_combine_numbers_and_technologies():
+    assert tailor.unverified_claims("Cut 504 errors in the React app", SRC) == ["504", "React"]
+
+
+def test_write_flags_borrowed_technology(monkeypatch):
+    c = {**cand(5), "facts": {"what": "FastAPI web app", "technologies": ["FastAPI", "Python"]}}
+    monkeypatch.setattr(tailor, "call_anthropic", fake_client_returning(
+        {"bullets": [{"text": "Shipped a FastAPI backend and React frontend", "source_pr_ids": [5], "requirement": ""}]}))
+    assert tailor.write(None, "role", [], [c], ["FastAPI", "Python"])[0]["unverified"] == ["React"]

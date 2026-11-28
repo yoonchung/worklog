@@ -320,6 +320,93 @@ def unverified_numbers(text: str, sources: list[dict]) -> list[str]:
     return out
 
 
+# Technology names a bullet might claim. (canonical, regex, case_sensitive).
+# Ambiguous English words are matched case-sensitively or only in an
+# unambiguous form ("React" but not "react to", "Golang" but not "go").
+_TECH_PATTERNS = [
+    ("React", r"React(?:\.js|JS)?", True), ("React Native", r"React Native", True),
+    ("Next.js", r"Next\.?js", False), ("Remix", r"Remix", True), ("Vue", r"Vue(?:\.js)?", True),
+    ("Angular", r"Angular(?:JS)?", True), ("Svelte", r"Svelte(?:Kit)?", True), ("Redux", r"Redux", True),
+    ("TypeScript", r"TypeScript", False), ("JavaScript", r"JavaScript", False), ("Node.js", r"Node(?:\.js|JS)", True),
+    ("Tailwind", r"Tailwind(?: CSS)?", False), ("GraphQL", r"GraphQL", False), ("gRPC", r"gRPC", False),
+    ("Python", r"Python", False), ("Golang", r"Golang|Go language", False), ("Rust", r"Rust", True),
+    ("Java", r"Java(?!Script)", True), ("Kotlin", r"Kotlin", False), ("Scala", r"Scala", True),
+    ("Ruby", r"Ruby", True), ("Rails", r"Rails|Ruby on Rails", True), ("PHP", r"PHP", False),
+    ("C#", r"C#", True), (".NET", r"\.NET", True), ("C++", r"C\+\+", True), ("Elixir", r"Elixir", True),
+    ("Swift", r"SwiftUI|Swift(?= (?:code|app|language))", True),
+    ("Django", r"Django", False), ("Flask", r"Flask", True), ("FastAPI", r"FastAPI", False),
+    ("Spring Boot", r"Spring Boot", False), ("Express", r"Express\.js|ExpressJS", False), ("Laravel", r"Laravel", False),
+    ("Symfony", r"Symfony", False), ("SQLAlchemy", r"SQLAlchemy", False), ("Alembic", r"Alembic", True),
+    ("PostgreSQL", r"PostgreSQL|Postgres", False), ("MySQL", r"MySQL|MariaDB", False), ("SQLite", r"SQLite", False),
+    ("MongoDB", r"MongoDB|Mongo", True), ("Redis", r"Redis", False), ("Elasticsearch", r"Elasticsearch|OpenSearch", False),
+    ("DynamoDB", r"DynamoDB", False), ("Cassandra", r"Cassandra", True), ("Snowflake", r"Snowflake", True),
+    ("BigQuery", r"BigQuery", False), ("Kafka", r"Kafka", True), ("RabbitMQ", r"RabbitMQ", False),
+    ("Celery", r"Celery", True), ("Temporal", r"Temporal(?= (?:workflows?|server|cluster))", True),
+    ("Airflow", r"Airflow", True), ("Spark", r"(?:Apache )?Spark(?= (?:jobs?|cluster|streaming))|PySpark", True),
+    ("AWS", r"AWS|Amazon Web Services", True), ("GCP", r"GCP|Google Cloud", True), ("Azure", r"Azure", True),
+    ("Lambda", r"AWS Lambda", True), ("S3", r"\bS3\b", True), ("ECS", r"\bECS\b|Fargate", True),
+    ("Kubernetes", r"Kubernetes|K8s", False), ("Docker", r"Docker", False), ("Terraform", r"Terraform", False),
+    ("CloudFormation", r"CloudFormation", False), ("Helm", r"Helm(?= charts?)", True),
+    ("GitHub Actions", r"GitHub Actions", False), ("Jenkins", r"Jenkins", True), ("CircleCI", r"CircleCI", False),
+    ("Datadog", r"Datadog", False), ("Sentry", r"Sentry", True), ("Prometheus", r"Prometheus", True),
+    ("Grafana", r"Grafana", True), ("OpenTelemetry", r"OpenTelemetry", False), ("Playwright", r"Playwright", False),
+    ("Cypress", r"Cypress", True), ("Jest", r"Jest", True), ("pytest", r"pytest", False), ("Selenium", r"Selenium", True),
+    ("Stripe", r"Stripe(?= (?:API|billing|integration|payments?))", True), ("Twilio", r"Twilio", False),
+    ("OpenAI", r"OpenAI|GPT-\d", False), ("LangChain", r"LangChain", False), ("Jinja2", r"Jinja2?", True),
+    ("Keycloak", r"Keycloak", False), ("Zuora", r"Zuora", False), ("Salesforce", r"Salesforce", False),
+]
+_TECH_REGEX = [(name, re.compile(rf"(?<![\w.]){pat}(?![\w])", 0 if cs else re.IGNORECASE)) for name, pat, cs in _TECH_PATTERNS]
+
+
+def _source_text(sources: list[dict]) -> str:
+    return " ".join(
+        " ".join([
+            c.get("title", ""), c.get("notes", ""), str(c.get("number", "")),
+            " ".join(" ".join(v) if isinstance(v, list) else str(v) for v in (c.get("facts") or {}).values()),
+        ])
+        for c in sources
+    )
+
+
+def unverified_technologies(text: str, sources: list[dict], known_technologies=()) -> list[str]:
+    """Technologies a bullet names that none of its source PRs mention.
+
+    The model sometimes borrows the job description's stack ("FastAPI
+    backend and React frontend" for a project with no React). Checked
+    against a list of common technologies plus every technology in the
+    user's own PR facts (which also catches one PR's stack credited to
+    another). Aliases count as the same thing (Postgres = PostgreSQL).
+    """
+    text = _PLACEHOLDER.sub(" ", text)
+    haystack = _source_text(sources)
+    out = []
+    for name, rx in _TECH_REGEX:
+        if rx.search(text) and not rx.search(haystack) and name not in out:
+            out.append(name)
+    hay_lower = haystack.lower()
+    for tech in known_technologies:
+        if not isinstance(tech, str) or len(tech) < 2 or any(rx.fullmatch(tech) for _, rx in _TECH_REGEX):
+            continue  # covered (with aliases) by the list above
+        pat = re.compile(rf"(?<![\w.]){re.escape(tech)}(?![\w])", re.IGNORECASE)
+        if pat.search(text) and tech.lower() not in hay_lower and tech not in out:
+            out.append(tech)
+    return out
+
+
+def unverified_claims(text: str, sources: list[dict], known_technologies=()) -> list[str]:
+    """Numbers and technology names in a bullet that its sources don't support."""
+    return unverified_numbers(text, sources) + unverified_technologies(text, sources, known_technologies)
+
+
+def user_technologies(cands: list[dict]) -> list[str]:
+    seen = []
+    for c in cands:
+        for t in (c.get("facts") or {}).get("technologies") or []:
+            if isinstance(t, str) and t not in seen:
+                seen.append(t)
+    return seen
+
+
 def clean_bullets(raw, selected_ids: set[int], requirements: list[str] | None = None) -> list[dict]:
     """Keep well-formed bullets whose sources are PRs we actually sent.
 
@@ -344,13 +431,13 @@ def clean_bullets(raw, selected_ids: set[int], requirements: list[str] | None = 
     return bullets[:MAX_BULLETS]
 
 
-def write(client, target: str, requirements: list[str], selected: list[dict]) -> list[dict]:
+def write(client, target: str, requirements: list[str], selected: list[dict], known_technologies=()) -> list[dict]:
     resp = call_anthropic(client, build_write_prompt(target, requirements, selected), model=WRITE_MODEL,
                           max_tokens=8000, json_schema=WRITE_SCHEMA, effort="medium", fallbacks=True)
     bullets = clean_bullets(parse_llm_response(resp), {c["id"] for c in selected}, requirements)
     by_id = {c["id"]: c for c in selected}
     for b in bullets:
-        b["unverified"] = unverified_numbers(b["text"], [by_id[i] for i in b["source_pr_ids"]])
+        b["unverified"] = unverified_claims(b["text"], [by_id[i] for i in b["source_pr_ids"]], known_technologies)
     return bullets
 
 
@@ -363,7 +450,7 @@ def generate(client, db: Session, version: ResumeVersion) -> tuple[list[str], li
     requirements, picked = rank(client, target, cands)
     by_id = {c["id"]: c for c in cands}
     selected = [by_id[i] for i in picked]
-    bullets = write(client, target, requirements, selected)
+    bullets = write(client, target, requirements, selected, user_technologies(cands))
     if not bullets:
         raise RuntimeError("The model didn't return usable bullets. Try again.")
     return requirements, bullets

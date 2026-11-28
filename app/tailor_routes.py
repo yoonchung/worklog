@@ -201,6 +201,15 @@ def _own_bullet(db: Session, version_id: int, bullet_id: int, user: User) -> tup
     return version, bullet
 
 
+def _recheck(db: Session, user: User, bullet: ResumeBullet) -> list[str]:
+    """Re-run the numbers/technologies check for a bullet's current text."""
+    return tailor.unverified_claims(
+        bullet.text,
+        tailor.source_details(db, user.id, bullet.source_pr_ids),
+        tailor.user_technologies(tailor.candidates(db, user.id)),
+    )
+
+
 def _bullet_json(bullet: ResumeBullet) -> dict:
     return {
         "id": bullet.id,
@@ -221,8 +230,7 @@ def edit_bullet(version_id: int, bullet_id: int, body: BulletEdit, db: Session =
         bullet.text = text
         # The "check these numbers" flags are about what the model wrote; once
         # the user has rewritten the bullet, the numbers are theirs.
-        bullet.unverified = [] if text != bullet.original_text else tailor.unverified_numbers(
-            text, tailor.source_details(db, current_user.id, bullet.source_pr_ids))
+        bullet.unverified = [] if text != bullet.original_text else _recheck(db, current_user, bullet)
         db.commit()
     return _bullet_json(bullet)
 
@@ -232,8 +240,7 @@ def reset_bullet(version_id: int, bullet_id: int, db: Session = Depends(get_db),
                  current_user: User = Depends(get_current_user)):
     _, bullet = _own_bullet(db, version_id, bullet_id, current_user)
     bullet.text = bullet.original_text
-    bullet.unverified = tailor.unverified_numbers(
-        bullet.text, tailor.source_details(db, current_user.id, bullet.source_pr_ids))
+    bullet.unverified = _recheck(db, current_user, bullet)
     db.commit()
     return _bullet_json(bullet)
 

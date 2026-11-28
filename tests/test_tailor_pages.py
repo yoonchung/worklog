@@ -442,3 +442,13 @@ def test_no_strengthen_panel_without_open_questions(client, db, user):
     pr, _ = add_pr(db, user, 7)
     v = add_version(db, user, bullets=[("a", [pr.id], [])])
     assert "<h2>Make these bullets stronger</h2>" not in client.get(f"/tailor/{v.id}").text
+
+
+def test_reset_rechecks_technologies(client, db, user):
+    pr, _ = add_pr(db, user, 7)  # facts: technologies ["Go"], one_liner "thing 7"
+    v = add_version(db, user, bullets=[("Built a React UI for thing 7", [pr.id], ["React"])])
+    bid = v.bullets[0].id
+    assert client.patch(f"/tailor/{v.id}/bullets/{bid}", json={"text": "Built thing 7"}).json()["unverified"] == []
+    resp = client.post(f"/tailor/{v.id}/bullets/{bid}/reset")
+    assert resp.json()["unverified"] == ["React"]
+    assert 'Check: "React" isn\'t in the source PRs or your notes.' in client.get(f"/tailor/{v.id}").text

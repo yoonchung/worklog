@@ -3,7 +3,7 @@ import logging
 import httpx
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
+from app.templating import templates
 from sqlalchemy.orm import Session, joinedload
 from starlette.concurrency import run_in_threadpool
 
@@ -20,7 +20,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/repos")
 GITHUB_API = "https://api.github.com"
 MAX_ACCESSIBLE_REPOS = 1000  # safety cap on pagination
-templates = Jinja2Templates(directory="templates")
 
 
 def _validate_full_name(full_name: str) -> str:

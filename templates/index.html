@@ -2,7 +2,8 @@
 
 {% block title %}WorkLog: your merged PRs, turned into resume bullets{% endblock %}
 
-{% block styles %}
+{% block head %}
+  <style>
     .hero { padding: 72px 0 56px; text-align: center; }
     .hero h1 { font-size: 48px; line-height: 1.15; letter-spacing: -0.025em; margin: 0 auto 20px; max-width: 760px; }
     .hero p.lead { font-size: 20px; color: var(--muted); max-width: 640px; margin: 0 auto 32px; }
@@ -11,7 +12,8 @@
     section h2 { font-size: 30px; line-height: 1.25; letter-spacing: -0.015em; margin: 0 0 8px; text-align: center; }
     section .sub { color: var(--muted); text-align: center; margin: 0 auto 36px; max-width: 600px; }
     .example { display: grid; grid-template-columns: 1fr auto 1fr; gap: 20px; align-items: center; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 22px 24px; }
+    .hero ~ section .card { padding: 22px 24px; border-radius: 10px; }
+    .hero ~ section .card + .card { margin-top: 0; }
     .card .label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 10px; }
     .pr-title { font-weight: 600; margin: 0 0 12px; }
     .pr-meta { font-size: 13px; color: var(--muted); margin-bottom: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -50,6 +52,7 @@
       .arrow { transform: rotate(90deg); justify-self: center; }
       .steps, .access { grid-template-columns: 1fr; }
     }
+  </style>
 {% endblock %}
 
 {% block content %}
@@ -66,7 +69,7 @@
   <div class="wrap hero">
     <h1>Your merged PRs, turned into resume bullets.</h1>
     <p class="lead">WorkLog reads the pull requests you've merged on GitHub and writes a one-line summary of each, so review season or a job search doesn't start with digging through two years of history.</p>
-    <a class="btn btn-dark" href="/auth/github">{{ github_icon }} Sign in with GitHub</a>
+    <a class="btn btn-dark btn-lg" href="/auth/github">{{ github_icon }} Sign in with GitHub</a>
     <p class="fine">Free during beta · Read-only access to the repos you pick</p>
   </div>
 
@@ -186,7 +189,7 @@
   </section>
 
   <div class="wrap final">
-    <a class="btn btn-dark" href="/auth/github">{{ github_icon }} Sign in with GitHub</a>
+    <a class="btn btn-dark btn-lg" href="/auth/github">{{ github_icon }} Sign in with GitHub</a>
   </div>
 </main>
 {% endblock %}

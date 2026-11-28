@@ -84,8 +84,22 @@ input[type=text], select, textarea {
 }
 input[type=text]:focus, select:focus, textarea:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px rgba(9, 105, 218, 0.2); }
 textarea { width: 100%; resize: vertical; line-height: 1.5; }
+/* Selects: replace the browser's default arrow (pinned to the far edge) with a
+   chevron inset like the other controls' padding. The open list is the
+   operating system's native menu, which pages can't restyle. */
+select {
+  -webkit-appearance: none; appearance: none; cursor: pointer;
+  padding-right: 34px; line-height: 1.4;
+  background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 12px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%2359636e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+select:hover { border-color: var(--muted); }
+@media (prefers-color-scheme: dark) {
+  select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%239198a1' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+}
 .inline-form { display: flex; gap: 8px; align-items: center; }
-.inline-form > input[type=text], .inline-form > select { flex: 1; min-width: 0; }
+.inline-form > input[type=text], .inline-form > select { flex: 1; min-width: 0; height: 36px; }
+.inline-form > .btn { height: 36px; }
 
 /* ---------- layout pieces ---------- */
 .app-main { padding-top: 32px; padding-bottom: 24px; }

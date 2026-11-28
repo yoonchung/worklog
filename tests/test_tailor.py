@@ -378,6 +378,7 @@ def test_rank_lines_include_saved_notes():
 def test_write_prompt_tells_model_to_use_note_numbers():
     p = tailor.build_write_prompt("role", [], [{**cand(19), "notes": "1 second"}])
     assert "The engineer's notes are the strongest evidence" in p
+    assert "keep what it measures" in p
 
 
 @pytest.mark.parametrize("text, expected", [

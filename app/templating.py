@@ -21,7 +21,29 @@ def _asset_version(name: str) -> str:
         return "0"
 
 
-templates.env.globals["css_version"] = _asset_version("app.css")
+class _AssetVersion:
+    """Renders as the asset's content hash, recomputed when the file changes,
+    so an edited stylesheet is picked up without restarting the server."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self._mtime = None
+        self._value = "0"
+
+    def __str__(self) -> str:
+        try:
+            mtime = (STATIC_DIR / self.name).stat().st_mtime_ns
+        except FileNotFoundError:
+            return "0"
+        if mtime != self._mtime:
+            self._mtime, self._value = mtime, _asset_version(self.name)
+        return self._value
+
+    def __len__(self) -> int:
+        return len(str(self))
+
+
+templates.env.globals["css_version"] = _AssetVersion("app.css")
 
 
 _PLACEHOLDER = re.compile(r"\[[^\[\]]{1,40}\]")

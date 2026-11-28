@@ -203,13 +203,146 @@ def fake_http(monkeypatch):
     return FakeAsyncClient.routes
 
 
+def start_sign_in(client) -> str:
+    """Hit /auth/github like a browser; returns the state GitHub would echo back.
+    The TestClient keeps the oauth_state cookie it sets."""
+    from urllib.parse import parse_qs, urlparse
+
+    resp = client.get("/auth/github")
+    return parse_qs(urlparse(resp.headers["location"]).query)["state"][0]
+
+
+def _github_ok(fake_http):
+    fake_http[auth.GITHUB_TOKEN_URL] = (200, {"access_token": "a1"})
+    fake_http["https://api.github.com/user"] = (200, {"id": 42, "login": "me"})
+
+
+def test_login_sets_browser_bound_state_cookie(client):
+    resp = client.get("/auth/github")
+    cookie = resp.headers["set-cookie"]
+    assert cookie.startswith("oauth_state=")
+    assert "HttpOnly" in cookie and "Path=/auth" in cookie and "Max-Age=300" in cookie.replace("max-age", "Max-Age")
+
+
+def test_callback_without_state_cookie_is_rejected(client, db, fake_http):
+    """Login CSRF: a valid state minted in another browser must not work here."""
+    _github_ok(fake_http)
+    state = start_sign_in(client)
+    client.cookies.clear()  # the victim's browser never started this sign-in
+
+    resp = client.get(f"/auth/callback?code=c&state={state}")
+
+    assert resp.status_code == 400
+    assert db.query(User).count() == 0
+
+
+def test_callback_with_mismatched_state_cookie_is_rejected(client, db, fake_http):
+    _github_ok(fake_http)
+    state = start_sign_in(client)
+    client.cookies.set("oauth_state", "someone-elses-nonce", path="/auth")
+
+    resp = client.get(f"/auth/callback?code=c&state={state}")
+
+    assert resp.status_code == 400
+    assert db.query(User).count() == 0
+
+
+def test_callback_with_tampered_state_is_rejected(client, db, fake_http):
+    _github_ok(fake_http)
+    start_sign_in(client)
+
+    resp = client.get("/auth/callback?code=c&state=forged")
+
+    assert resp.status_code == 400
+
+
+def test_cancelled_sign_in_returns_home_without_session(client, db, fake_http):
+    state = start_sign_in(client)
+
+    resp = client.get(f"/auth/callback?error=access_denied&state={state}")
+
+    assert resp.status_code == 307 and resp.headers["location"] == "/"
+    assert "session" not in resp.cookies
+    assert db.query(User).count() == 0
+
+
+def test_successful_callback_clears_state_cookie(client, db, fake_http):
+    _github_ok(fake_http)
+    state = start_sign_in(client)
+
+    resp = client.get(f"/auth/callback?code=c&state={state}")
+
+    set_cookies = resp.headers.get_list("set-cookie")
+    assert any(c.startswith("oauth_state=") and ("Max-Age=0" in c or "expires=" in c.lower()) for c in set_cookies)
+
+
+def test_logout_clears_session_cookie(client, db):
+    u = make_user(db, refresh=None)
+    login(client, u)
+
+    resp = client.post("/auth/logout")
+
+    assert resp.status_code == 303 and resp.headers["location"] == "/"
+    cookie = resp.headers["set-cookie"]
+    assert cookie.startswith('session=""') or cookie.startswith("session=;")
+    assert "Max-Age=0" in cookie or "expires=" in cookie.lower()
+
+
+def test_logout_is_post_only(client):
+    assert client.get("/auth/logout").status_code == 405
+
+
+def test_logout_keeps_github_tokens_for_nightly_sync(client, db):
+    u = make_user(db, refresh=None)
+    login(client, u)
+    client.post("/auth/logout")
+    db.expire_all()
+    assert auth.decrypt_token(db.get(User, u.id).access_token) == "a-old"
+
+
+def test_pages_show_log_out_button(client, db, fake_http):
+    u = make_user(db, refresh=None)
+    login(client, u)
+    fake_http["https://api.github.com/user/installations"] = (403, {})
+    for path in ("/repos", "/summaries", "/export"):
+        assert 'action="/auth/logout"' in client.get(path).text, path
+
+
+@pytest.mark.parametrize(
+    "redirect_uri, override, expected",
+    [
+        ("http://localhost:8000/auth/callback", "", False),
+        ("https://worklog.up.railway.app/auth/callback", "", True),
+        ("https://worklog.up.railway.app/auth/callback", "false", False),
+        ("http://localhost:8000/auth/callback", "true", True),
+    ],
+)
+def test_cookie_secure_setting(monkeypatch, redirect_uri, override, expected):
+    monkeypatch.setattr(auth, "GITHUB_REDIRECT_URI", redirect_uri)
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", override)
+    assert auth._cookie_secure() is expected
+
+
+def test_session_cookie_gets_secure_flag_when_enabled(client, db, fake_http, monkeypatch):
+    monkeypatch.setattr(auth, "COOKIE_SECURE", True)
+    _github_ok(fake_http)
+    state = start_sign_in(client)
+    # Secure cookies aren't sent back over http by the TestClient, so pass the
+    # state cookie explicitly for this one request.
+    nonce = auth._signer().loads(state)
+    resp = client.get(f"/auth/callback?code=c&state={state}", cookies={"oauth_state": nonce})
+
+    session_cookie = next(c for c in resp.headers.get_list("set-cookie") if c.startswith("session="))
+    assert "Secure" in session_cookie and "HttpOnly" in session_cookie and "SameSite=lax" in session_cookie
+
+
 def test_callback_stores_expiring_tokens(client, db, fake_http):
     fake_http[auth.GITHUB_TOKEN_URL] = (
         200,
         {"access_token": "a1", "expires_in": 28800, "refresh_token": "r1", "refresh_token_expires_in": 15897600},
     )
     fake_http["https://api.github.com/user"] = (200, {"id": 42, "login": "Me"})
-    state = auth._signer().dumps("nonce")
+    state = start_sign_in(client)
 
     resp = client.get(f"/auth/callback?code=c&state={state}")
 

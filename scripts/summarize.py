@@ -23,30 +23,58 @@ except Exception:
     anthropic = None
 
 
+class LLMUnavailable(RuntimeError):
+    """The configured LLM provider can't be used (misconfigured or unreachable)."""
+
+
+PROVIDERS = ("anthropic", "local")
+
+
 def load_anthropic_client():
+    """Return a client for the provider named by LLM_PROVIDER.
+
+    LLM_PROVIDER=anthropic (the default): the Claude API; needs ANTHROPIC_API_KEY.
+    LLM_PROVIDER=local: an Anthropic-compatible local server such as LM
+    Studio at LOCAL_BASE_URL. If it isn't reachable this raises instead of
+    falling back to the paid API, so local testing never spends credits.
+
+    Raises LLMUnavailable with a message fit to show the user.
+    """
     load_dotenv()
+    if anthropic is None:
+        raise LLMUnavailable("The 'anthropic' package is not installed.")
+
+    provider = (os.environ.get("LLM_PROVIDER") or "anthropic").strip().lower()
+    if provider not in PROVIDERS:
+        raise LLMUnavailable(f"LLM_PROVIDER must be one of: {', '.join(PROVIDERS)} (got '{provider}').")
+
+    if provider == "local":
+        base_url = os.environ.get("LOCAL_BASE_URL")
+        if not base_url:
+            raise LLMUnavailable("LLM_PROVIDER=local but LOCAL_BASE_URL is not set.")
+        try:
+            httpx.get(base_url, timeout=3.0)
+        except httpx.HTTPError:
+            raise LLMUnavailable(
+                f"Local LLM server at {base_url} is not reachable. Start it (e.g. LM Studio's server) and try again."
+            ) from None
+        # Local servers usually ignore the key, but the SDK requires one.
+        local_client = anthropic.Anthropic(base_url=base_url, api_key=os.environ.get("LOCAL_API_KEY") or "local")
+        # Claude model names mean nothing to a local server, so
+        # call_anthropic() sends LOCAL_MODEL instead when it's set.
+        local_client.worklog_local_model = os.environ.get("LOCAL_MODEL") or None
+        logger.info(
+            "Using local LLM: %s (model: %s)",
+            base_url,
+            local_client.worklog_local_model or "server default",
+        )
+        return local_client
+
     key = os.environ.get("ANTHROPIC_API_KEY")
     if not key:
-        raise RuntimeError("ANTHROPIC_API_KEY not found in .env or environment")
-
-    # Try common client constructors
-    if anthropic:
-        client = getattr(anthropic, "Anthropic", None)
-        if client:
-            local_api_key = os.environ.get("LOCAL_API_KEY")
-            local_base_url = os.environ.get("LOCAL_BASE_URL")
-
-            if local_api_key and local_base_url:
-                try:
-                    httpx.get(local_base_url, timeout=3.0)
-                    logger.info("Using local API: %s", local_base_url)
-                    return client(base_url=local_base_url, api_key=local_api_key)
-                except httpx.ConnectError:
-                    logger.warning("Local LLM at %s is not reachable, falling back to production API.", local_base_url)
-
-            logger.info("Using production Anthropic API")
-            return client(api_key=key)
-    raise RuntimeError("Could not initialize Anthropic client from library. Ensure 'anthropic' package is installed and up-to-date.")
+        raise LLMUnavailable("ANTHROPIC_API_KEY is not set (LLM_PROVIDER=anthropic).")
+    logger.info("Using Anthropic API")
+    return anthropic.Anthropic(api_key=key)
 
 
 def _get_field(item_obj, field, default=None):
@@ -55,122 +83,222 @@ def _get_field(item_obj, field, default=None):
     return getattr(item_obj, field, default)
 
 
-def _build_data_section(item_obj, item_type="pr") -> dict:
-    if item_type == "commit":
-        sha = _get_field(item_obj, "sha", "")
-        message = ""
-        author_name = ""
-        commit_data = _get_field(item_obj, "commit", {})
-        if isinstance(commit_data, dict):
-            message = commit_data.get("message", "")
-            author = commit_data.get("author", {})
-            if isinstance(author, dict):
-                author_name = author.get("name", "")
-        if not message:
-            message = _get_field(item_obj, "message", "")
-        return {
-            "sha": sha,
-            "message": message,
-            "author": author_name,
-        }
-    else:
-        commit_messages = _get_field(item_obj, "commit_messages") or _get_field(item_obj, "commits") or []
-        if isinstance(commit_messages, list):
-            commit_messages = "\n".join(str(m) for m in commit_messages)
-        return {
-            "pr_number": _get_field(item_obj, "pr_number"),
-            "title": _get_field(item_obj, "title", ""),
-            "description": _get_field(item_obj, "body", _get_field(item_obj, "description", "")),
-            "commit_messages": commit_messages,
-            "repo_description": _get_field(item_obj, "repo_description"),
-            "repo_language": _get_field(item_obj, "repo_language"),
-            "additions": _get_field(item_obj, "additions"),
-            "changed_files": _get_field(item_obj, "changed_files"),
-            "labels": _get_field(item_obj, "labels", []),
-            "merged_at": _get_field(item_obj, "merged_at"),
-            "comments": _get_field(item_obj, "comments", []),
-            "review_comments": _get_field(item_obj, "review_comments", []),
-            "files": _get_field(item_obj, "files", []),
-        }
+def _build_data_section(item_obj) -> dict:
+    """The PR fields sent to the model (works for dicts and PyGithub-like objects)."""
+    commit_messages = _get_field(item_obj, "commit_messages") or _get_field(item_obj, "commits") or []
+    if isinstance(commit_messages, list):
+        commit_messages = "\n".join(str(m) for m in commit_messages)
+    return {
+        "pr_number": _get_field(item_obj, "pr_number"),
+        "title": _get_field(item_obj, "title", ""),
+        "description": _get_field(item_obj, "body", _get_field(item_obj, "description", "")),
+        "commit_messages": commit_messages,
+        "repo_description": _get_field(item_obj, "repo_description"),
+        "repo_language": _get_field(item_obj, "repo_language"),
+        "additions": _get_field(item_obj, "additions"),
+        "changed_files": _get_field(item_obj, "changed_files"),
+        "labels": _get_field(item_obj, "labels", []),
+        "merged_at": _get_field(item_obj, "merged_at"),
+        "comments": _get_field(item_obj, "comments", []),
+        "review_comments": _get_field(item_obj, "review_comments", []),
+        "files": _get_field(item_obj, "files", []),
+    }
 
 
-def build_prompt(item_obj, item_type="pr"):
-    if item_type == "commit":
-        instruction = (
-            "You are helping a software engineer document their work for future resume use.\n"
-            "Given the following GitHub commit data, write a concise, resume-ready summary. Focus on:\n"
-            "- What the commit changed or fixed\n"
-            "- The technical approach or libraries involved\n"
-            "- Any impact or reason behind the change\n"
-            "Return a single JSON object with these fields:\n"
-            "- commit_sha: string\n"
-            "- summary: 1-2 sentence plain-language summary of the work\n"
-            "- resume_bullet: a one-line bullet describing the result\n"
-            "- is_resume_worthy: true or false\n"
-            "- technical_points: array of short technical bullet points\n"
-            "- notes: optional brief notes or follow-ups for improvement with examples\n"
-            "- confidence_score: float 0.0-1.0"
-        )
-    else:
-        instruction = (
-            "You are helping a software engineer document their work for future resume use.\n"
-            "Given the following pull request data, write a concise, resume-ready summary. Focus on:\n"
-            "- The technical problem solved or feature built\n"
-            "- Business impact if apparent\n"
-            "- Scale or complexity if mentioned\n"
-            "Return a single JSON object with these fields:\n"
-            "- pr_number: integer\n"
-            "- summary: 1-2 sentence plain-language summary of the work\n"
-            "- resume_bullet: a one-line bullet describing the result\n"
-            "- is_resume_worthy: true or false\n"
-            "- technical_points: array of short technical bullet points\n"
-            "- notes: optional brief notes or follow-ups for improvement with examples\n"
-            "- confidence_score: float 0.0-1.0"
-        )
-
-    data_section = _build_data_section(item_obj, item_type)
-    prompt = (
-        f"{instruction}\nDATA:\n{json.dumps(data_section, indent=2, default=str)}\n"
-        f"Please respond with a single JSON object only."
-    )
-    return prompt
 
 
-def call_anthropic(client, prompt, model="claude-haiku-4-5", max_tokens=512):
+def _local_thinking_budget() -> int | None:
+    raw = (os.environ.get("LOCAL_THINKING_BUDGET") or "").strip()
     try:
-        resp = client.messages.create(
-            max_tokens=max_tokens,
-            messages=[{"role": "user", "content": prompt}],
-            model=model,
-        )
-        return resp
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def is_local_client(client) -> bool:
+    return hasattr(client, "worklog_local_model")
+
+
+# Server-side refusal fallback: if the model declines (a safety
+# classifier false positive), the API re-runs the request on a fallback
+# model in the same call. "default" lets the API pick by refusal category.
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+
+class LLMRefused(RuntimeError):
+    """The model (and any fallback) declined the request."""
+
+
+def call_anthropic(client, prompt, model="claude-haiku-5-5", max_tokens=512, json_schema=None, effort=None,
+                   fallbacks=False):
+    """Send one user prompt and return the response.
+
+    json_schema / effort go in output_config for the Claude API: the schema
+    guarantees the reply is valid JSON matching it, and effort controls how
+    much the model thinks (thinking is billed as output). Local servers such
+    as LM Studio may not support output_config, so for them both are left
+    out and the prompt alone asks for JSON (parse_llm_response copes).
+
+    fallbacks=True (Claude API only) enables the server-side refusal
+    fallback; a reply that still ends in refusal raises LLMRefused.
+    """
+    local = is_local_client(client)
+    # A local client (see load_anthropic_client) carries its own model name.
+    model = getattr(client, "worklog_local_model", None) or model
+    kwargs = {}
+    if local:
+        # Some local engines require thinking to be stated explicitly: LM
+        # Studio's engine for Qwen 4 rejects requests that leave it unset
+        # ("does not support chat-template option 'reasoning_effort'") or
+        # disable it. LOCAL_THINKING_BUDGET=<tokens> enables it with that
+        # budget; it must stay below max_tokens, so it's capped here.
+        budget = _local_thinking_budget()
+        if budget:
+            kwargs["thinking"] = {"type": "enabled", "budget_tokens": min(budget, max_tokens // 2)}
+    if not local:
+        output_config = {}
+        if effort:
+            output_config["effort"] = effort
+        if json_schema:
+            output_config["format"] = {"type": "json_schema", "schema": json_schema}
+        if output_config:
+            kwargs["output_config"] = output_config
+    try:
+        if fallbacks and not local:
+            resp = client.beta.messages.create(
+                max_tokens=max_tokens,
+                messages=[{"role": "user", "content": prompt}],
+                model=model,
+                betas=[FALLBACK_BETA],
+                fallbacks="default",
+                **kwargs,
+            )
+        else:
+            resp = client.messages.create(
+                max_tokens=max_tokens,
+                messages=[{"role": "user", "content": prompt}],
+                model=model,
+                **kwargs,
+            )
     except Exception as e:
         raise RuntimeError(f"Anthropic API call failed: {e}") from e
+    if getattr(resp, "stop_reason", None) == "refusal":
+        raise LLMRefused("The model declined to answer this request.")
+    return resp
 
 
-def determine_item_type(item_obj):
-    """Determine whether item_obj is a PR or commit based on its attributes."""
-    if isinstance(item_obj, dict):
-        # Check for commit-specific fields first
-        if "sha" in item_obj or "commit" in item_obj:
-            return "commit"
-        # Check for PR-specific fields
-        if "number" in item_obj and "title" in item_obj:
-            return "pr"
-        # Default to PR if we can't determine
-        return "pr"
-    # For non-dict objects, check for attributes
-    if hasattr(item_obj, "sha") or hasattr(item_obj, "commit"):
-        return "commit"
-    if hasattr(item_obj, "number") and hasattr(item_obj, "title"):
-        return "pr"
-    return "pr"
+# --- PR facts ---------------------------------------------------------------
+# Each merged PR is turned into structured facts once. They're the raw
+# material for tailored resume bullets (which pick and combine PRs for a
+# role), so the extraction states only what the PR data supports.
+# Bump FACTS_VERSION when the prompt or schema changes in a way that should
+# re-extract existing PRs; sync re-processes rows with an older version.
+FACTS_VERSION = 1
+
+WORK_TYPES = ["feature", "bugfix", "performance", "refactor", "infrastructure", "integration",
+              "security", "testing", "docs", "other"]
+AREAS = ["backend", "frontend", "infrastructure", "data", "mobile", "security", "testing", "docs", "tooling"]
+
+FACTS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string"},
+        "what": {"type": "string"},
+        "work_type": {"type": "string", "enum": WORK_TYPES},
+        "areas": {"type": "array", "items": {"type": "string", "enum": AREAS}},
+        "technologies": {"type": "array", "items": {"type": "string"}},
+        "scale": {"type": "string"},
+        "impact": {"type": "string"},
+        "one_liner": {"type": "string"},
+        "is_resume_worthy": {"type": "boolean"},
+        "tip": {"type": "string"},
+    },
+    "required": ["summary", "what", "work_type", "areas", "technologies", "scale", "impact",
+                 "one_liner", "is_resume_worthy", "tip"],
+    "additionalProperties": False,
+}
+
+FACTS_INSTRUCTIONS = """You are extracting facts about one merged pull request so they can later be turned into resume bullets for a software engineer. Be accurate rather than impressive.
+
+Rules:
+- Use only what the PR data supports. Never invent numbers, metrics, users, or outcomes.
+- "scale" and "impact" must be empty strings unless the data states them (e.g. "110,000 leads", "load time from 10 min to 20 s").
+- Write in plain past tense without "I" (e.g. "Added ...", "Fixed ...").
+
+Return a JSON object with:
+- summary: one sentence (max ~30 words) describing the work, suitable to show the engineer.
+- what: 1-2 sentences on what was built or changed and why, including notable technical approach.
+- work_type: the single best category: """ + ", ".join(WORK_TYPES) + """.
+- areas: the parts of the stack involved, from: """ + ", ".join(AREAS) + """.
+- technologies: languages, frameworks, services, and tools clearly involved (e.g. "FastAPI", "PostgreSQL", "GitHub Actions"); no generic words like "code".
+- scale: size stated in the data (data volume, users, requests, files), or "".
+- impact: outcome stated in the data (performance, reliability, cost, user-facing effect), or "".
+- one_liner: under 20 words, dense with keywords, for quickly matching this PR to a job description.
+- is_resume_worthy: true if a hiring manager would care (real feature, fix, or improvement); false for trivial changes such as typos, version bumps, or formatting.
+- tip: one short question asking the engineer for the single most useful missing fact (impact, scale, numbers, who it helped) that would make this work stand out; "" if nothing important is missing."""
+
+
+def build_facts_prompt(pr_info) -> str:
+    data_section = _build_data_section(pr_info)
+    return (
+        f"{FACTS_INSTRUCTIONS}\n\nPR DATA:\n{json.dumps(data_section, indent=2, default=str)}\n\n"
+        "Respond with the JSON object only."
+    )
+
+
+def _clean_str(value, limit: int) -> str:
+    return value.strip()[:limit] if isinstance(value, str) else ""
+
+
+def _clean_list(value, limit: int, allowed=None) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    out = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        item = item.strip()[:60]
+        if allowed is not None:
+            item = item.lower()
+            if item not in allowed:
+                continue
+        if item not in out:
+            out.append(item)
+    return out[:limit]
+
+
+def normalize_facts(raw: dict) -> dict:
+    """Coerce a model reply into the facts shape.
+
+    The Claude API's structured output already guarantees the schema, but
+    local models only follow the prompt, so every field is checked, bounded,
+    and defaulted here. Older replies with "notes" instead of "tip" work too.
+    """
+    raw = raw if isinstance(raw, dict) else {}
+    work_type = _clean_str(raw.get("work_type"), 40).lower()
+    tip = raw.get("tip") if isinstance(raw.get("tip"), str) and raw.get("tip").strip() else raw.get("notes")
+    summary = _clean_str(raw.get("summary"), 400)
+    return {
+        "summary": summary,
+        "what": _clean_str(raw.get("what"), 600) or summary,
+        "work_type": work_type if work_type in WORK_TYPES else "other",
+        "areas": _clean_list(raw.get("areas"), 5, allowed=AREAS),
+        "technologies": _clean_list(raw.get("technologies"), 12),
+        "scale": _clean_str(raw.get("scale"), 200),
+        "impact": _clean_str(raw.get("impact"), 300),
+        "one_liner": _clean_str(raw.get("one_liner"), 200) or summary[:200],
+        "is_resume_worthy": raw.get("is_resume_worthy") is True,
+        "tip": _clean_str(tip, 300),
+    }
 
 
 def parse_llm_response(resp) -> dict:
     """Parse LLM response into a summary dict, handling various response formats."""
     if hasattr(resp, "content") and isinstance(resp.content, list) and len(resp.content) > 0:
-        text = resp.content[0].text
+        # With thinking on (the default on current models), thinking blocks
+        # come before the answer, so take the first text block.
+        text = next((b.text for b in resp.content if getattr(b, "type", "text") == "text"), "")
     elif isinstance(resp, str):
         text = resp
     else:
@@ -192,26 +320,22 @@ def parse_llm_response(resp) -> dict:
     logger.warning("Could not parse LLM response as JSON, using raw text as summary")
     return {"summary": text or ""}
 
-def summarize_items(item_list, client, item_type="pr", model="claude-haiku-4-5", max_tokens=512):
+def summarize_items(item_list, client, model="claude-haiku-5-5", max_tokens=2048):
+    """CLI helper: extract facts for each PR dict (same prompt as the web app)."""
     results = []
     total = len(item_list)
     for i, item in enumerate(item_list, 1):
-        logger.info("[%d/%d] Summarizing %s...", i, total, item_type)
-        prompt = build_prompt(item, item_type=item_type)
+        logger.info("[%d/%d] Extracting facts...", i, total)
         try:
-            resp = call_anthropic(client, prompt, model=model, max_tokens=max_tokens)
+            resp = call_anthropic(client, build_facts_prompt(item), model=model, max_tokens=max_tokens,
+                                  json_schema=FACTS_SCHEMA, effort="low")
         except Exception as e:
             logger.error("[%d/%d] Failed to summarize item: %s", i, total, e)
             continue
-
-        parsed = parse_llm_response(resp)
-
-        if item_type == "pr":
-            parsed["pr_number"] = _get_field(item, "pr_number") or _get_field(item, "number")
-        else:
-            parsed["commit_sha"] = _get_field(item, "sha")
-        parsed["_model_used"] = getattr(resp, "model", None) or model
-        results.append(parsed)
+        facts = normalize_facts(parse_llm_response(resp))
+        facts["pr_number"] = _get_field(item, "pr_number") or _get_field(item, "number")
+        facts["_model_used"] = getattr(resp, "model", None) or model
+        results.append(facts)
         logger.info("[%d/%d] Done", i, total)
     return results
 
@@ -240,11 +364,11 @@ def load_input(path_or_dash):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Summarize PR or commit JSON using Anthropic")
+    parser = argparse.ArgumentParser(description="Extract facts from PR JSON (as written by fetch.py)")
     parser.add_argument("input", nargs="?", default=None, help="Path to JSON file. Defaults to pull_requests.json in worklog, or stdin if not found.")
     parser.add_argument("output", nargs="?", default=None, help="Output JSON filename. Defaults to summaries.json in worklog root.")
-    parser.add_argument("--model", default="claude-haiku-4-5", help="Anthropic model to use")
-    parser.add_argument("--max-tokens", type=int, default=512, help="Max tokens to request from the model")
+    parser.add_argument("--model", default="claude-haiku-5-5", help="Anthropic model to use")
+    parser.add_argument("--max-tokens", type=int, default=2048, help="Max tokens to request from the model")
     args = parser.parse_args()
 
     input_path = resolve_input_path(args.input)
@@ -256,15 +380,14 @@ def main():
     elif isinstance(raw, list):
         item_list = raw
     else:
-        raise RuntimeError("Input JSON must be an object or array of objects representing PRs or commits")
+        raise RuntimeError("Input JSON must be an object or array of PR objects")
 
-    item_type = determine_item_type(item_list[0])
     output_filename = args.output if args.output else "summaries.json"
     output_path = Path(__file__).resolve().parent.parent / output_filename
     summaries = []  # Initialize to avoid unbound error in except block
 
     try:
-        summaries = summarize_items(item_list, client, item_type=item_type, model=args.model, max_tokens=args.max_tokens)
+        summaries = summarize_items(item_list, client, model=args.model, max_tokens=args.max_tokens)
     except Exception as e:
         logger.error("Error during summarization: %s", e)
         if summaries:

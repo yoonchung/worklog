@@ -34,16 +34,10 @@ from fetch import (
     load_github_token,
     validate_repo_name,
 )
-from summarize import (
-    load_anthropic_client,
-    build_prompt,
-    call_anthropic,
-    parse_llm_response,
-)
+from summarize import load_anthropic_client
+from app.sync import DEFAULT_MODEL, extract_facts, save_pr_and_summary
 
 # Constants
-DEFAULT_MODEL = "claude-haiku-4-5"
-DEFAULT_MAX_TOKENS = 512
 COMMIT_BATCH_SIZE = 10
 MAX_RETRIES = 3
 RETRY_DELAY = 2  # seconds
@@ -91,62 +85,6 @@ def get_or_create_repository(session, user_id, repo_full_name, github_repo_id):
     return repo
 
 
-def save_pr_and_summary(session, repo_id, pr_obj, summary_dict):
-    """Save PR and its summary to database."""
-    # Always use fresh raw data from the PR object
-    raw = raw_pr_data(pr_obj)
-    if raw is None:
-        raw = {
-            "number": pr_obj.number,
-            "title": pr_obj.title,
-            "body": pr_obj.body,
-            "user": pr_obj.user.login if pr_obj.user else None,
-            "merged_at": str(pr_obj.merged_at),
-            "state": pr_obj.state,
-        }
-
-    # Create or update PullRequest
-    pr = session.query(PullRequest).filter_by(
-        repo_id=repo_id, github_pr_number=pr_obj.number
-    ).first()
-    if not pr:
-        pr = PullRequest(
-            repo_id=repo_id,
-            github_pr_number=pr_obj.number,
-            title=pr_obj.title,
-            description=pr_obj.body,
-            merged_at=pr_obj.merged_at,
-            raw_data=raw,
-            created_at=datetime.now(UTC),
-        )
-        session.add(pr)
-        session.flush()
-
-    # Create or update Summary record
-    summary_text = summary_dict.get("summary", "")
-    is_resume_worthy = summary_dict.get("is_resume_worthy", False)
-    user_notes = summary_dict.get("notes", "")
-
-    summary = session.query(Summary).filter_by(pull_request_id=pr.id).first()
-    if summary:
-        summary.summary_text = summary_text
-        summary.is_resume_worthy = is_resume_worthy
-        summary.user_notes = user_notes
-        summary.generated_at = datetime.now(UTC)
-    else:
-        summary = Summary(
-            pull_request_id=pr.id,
-            summary_text=summary_text,
-            is_resume_worthy=is_resume_worthy,
-            user_notes=user_notes,
-            generated_at=datetime.now(UTC),
-        )
-        session.add(summary)
-    session.flush()
-
-    return pr, summary
-
-
 def main():
     if len(sys.argv) < 2:
         logger.error("Usage: python run_pipeline.py owner/repo [output_filename]")
@@ -183,7 +121,6 @@ def main():
         
         # Get configurable model from environment
         model = os.environ.get("LLM_MODEL", DEFAULT_MODEL)
-        max_tokens = int(os.environ.get("LLM_MAX_TOKENS", DEFAULT_MAX_TOKENS))
 
         logger.info("=" * 80)
         logger.info("Starting pipeline for %s", repo_full_name)
@@ -223,22 +160,18 @@ def main():
 
             pr_info = extract_pr_evaluation_data(pr)
             
-            # Build and call summarization prompt with retry
-            prompt = build_prompt(pr_info, item_type="pr")
+            # Extract facts (same prompt and save logic as the web app's sync)
             try:
-                resp = retry_with_backoff(call_anthropic, anthropic_client, prompt, model=model, max_tokens=max_tokens)
+                summary_dict = retry_with_backoff(extract_facts, anthropic_client, pr_info, model=model)
             except Exception as e:
                 logger.error("Failed to get LLM response for PR #%d: %s", pr.number, e)
                 continue
-            
-            # Parse summary JSON using extracted helper
-            summary_dict = parse_llm_response(resp)
-            
+
             # Save to database
             try:
                 with session.begin_nested():
                     pr_record, summary_record = save_pr_and_summary(
-                        session, repository.id, pr, summary_dict
+                        session, repository.id, pr, pr_info, summary_dict
                     )
 
                 saved_prs.append({

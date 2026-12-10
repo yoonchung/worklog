@@ -1,0 +1,65 @@
+{% extends "public_base.html" %}
+
+{% block title %}Privacy policy · WorkLog{% endblock %}
+
+{% block content %}
+<main class="wrap doc">
+  <h1>Privacy policy</h1>
+  <p class="updated">Last updated {{ legal_updated }}</p>
+
+  <p>WorkLog turns the pull requests you've merged on GitHub into short, resume-ready summaries. This page explains what WorkLog collects to do that, who it's shared with, and how to remove it. WorkLog is run by an independent developer. If anything here is unclear, <a href="{{ contact_href }}">get in touch</a>.</p>
+
+  <h2>What WorkLog collects</h2>
+  <ul>
+    <li><strong>Your GitHub account:</strong> your GitHub user ID and username, from when you sign in.</li>
+    <li><strong>GitHub access tokens:</strong> the tokens GitHub issues when you authorize the WorkLog GitHub App. They're stored encrypted and used only to read pull requests from the repositories you chose, including during the nightly sync.</li>
+    <li><strong>Pull request data, from the repositories you choose only:</strong> for merged pull requests you opened, the title, description, commit messages, comments and review comments, labels, the names of changed files with line counts, and the pull request metadata GitHub returns. WorkLog also stores each repository's name, description, and primary language.</li>
+    <li><strong>What WorkLog generates and what you add:</strong> a summary and extracted details for each pull request (what was built, technologies, any stated scale or impact), any notes you write, which pull requests you exclude, and your tailored versions: the job descriptions you paste, the roles you pick, and the bullets written for them.</li>
+    <li><strong>Sync history:</strong> when each sync ran, how many pull requests it processed, and any error.</li>
+  </ul>
+  <p>WorkLog does <strong>not</strong> request access to your code (GitHub's "Contents" permission), has no write access to anything on GitHub, and can't see repositories you didn't choose. Pull request text you or others wrote, such as descriptions or comments, may still contain code snippets.</p>
+
+  <h2>How it's used</h2>
+  <ul>
+    <li>To read each merged pull request you opened once and extract its details.</li>
+    <li>To check for new pull requests every night and process them.</li>
+    <li>To write tailored resume bullets when you ask for them.</li>
+  </ul>
+  <p>WorkLog doesn't sell your data, show ads, or use analytics or tracking cookies.</p>
+
+  <h2>Who it's shared with</h2>
+  <ul>
+    <li><strong>Anthropic</strong>, which provides the Claude AI models WorkLog uses. To read a pull request, WorkLog sends Anthropic the pull request data listed above for that one pull request. To write tailored bullets, it sends the extracted details of your pull requests that aren't excluded, the notes you've saved, and the job description or role you chose. Anthropic processes this under its <a href="https://www.anthropic.com/legal/commercial-terms">commercial terms</a>.</li>
+    <li><strong>GitHub</strong>, which WorkLog calls to read your pull requests, using your access token.</li>
+    <li><strong>WorkLog's hosting provider</strong>, which runs the application and its database.</li>
+  </ul>
+  <p>WorkLog may also disclose information if required by law.</p>
+
+  <h2>Cookies</h2>
+  <p>WorkLog uses only the cookies it needs to work:</p>
+  <ul>
+    <li><code>session</code>: keeps you signed in, for up to 7 days or until you log out.</li>
+    <li><code>oauth_state</code>: protects the sign-in process from forgery, and lasts 5 minutes.</li>
+  </ul>
+
+  <h2>Keeping and deleting your data</h2>
+  <ul>
+    <li><strong>Disconnecting a repository</strong> in WorkLog deletes that repository's pull requests, summaries, notes, and sync history.</li>
+    <li><strong>Uninstalling the WorkLog app</strong> on GitHub (Settings → Applications) stops WorkLog from reading your repositories. Revoking its authorization there also makes your stored access tokens useless.</li>
+    <li><strong>Deleting your account</strong> (Account page → Delete account) permanently deletes your account and everything associated with it: repositories, pull requests, summaries, notes, sync history, and stored GitHub tokens. WorkLog also asks GitHub to revoke its authorization. Removing the app from your repositories is done in GitHub's settings.</li>
+  </ul>
+  <p>Otherwise, your data is kept while your account exists, so your summaries are there when you need them.</p>
+
+  <h2>Security</h2>
+  <p>GitHub access tokens are encrypted before they're stored, the site is served over HTTPS, and session cookies are signed, HttpOnly, and Secure. No system is perfectly secure, but WorkLog limits what it can access in the first place: read-only, pull requests only, on the repositories you choose.</p>
+
+  <h2>Children</h2>
+  <p>WorkLog isn't directed at children under 13 and doesn't knowingly collect their information.</p>
+
+  <h2>Changes</h2>
+  <p>If this policy changes, the date at the top will change. Significant changes will be announced in the app.</p>
+
+  <h2>Contact</h2>
+  <p>Questions or requests: <a href="{{ contact_href }}">{{ contact_label }}</a>.</p>
+</main>
+{% endblock %}

@@ -1,0 +1,344 @@
+{% extends "app_base.html" %}
+{% set active = "tailor" %}
+{% block title %}{{ version.title }}{% endblock %}
+
+{% block head %}
+  <style>
+    .crumb { font-size: 13px; margin-bottom: 6px; }
+    .crumb a { color: var(--muted); text-decoration: none; }
+    .crumb a:hover { color: var(--link); text-decoration: underline; }
+    .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .toolbar form { margin: 0; }
+    .copy-status { font-size: 13px; color: var(--accent); }
+    .bullets { list-style: none; margin: 0; padding: 0; }
+    .bullets li { padding: 16px 20px; border-top: 1px solid var(--border-soft); }
+    .bullets li:first-child { border-top: none; }
+    .bullet-text { font-size: 16px; line-height: 1.55; }
+    .bullet-text::before { content: "• "; color: var(--accent); font-weight: 700; }
+    mark.placeholder { background: var(--warn-soft); color: var(--warn); border-radius: 4px; padding: 0 3px; font-weight: 600; }
+    .sources { margin-top: 6px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
+    .sources a { color: var(--muted); }
+    .check { margin-top: 6px; font-size: 13px; color: var(--warn); }
+    .writing { display: flex; align-items: center; gap: 12px; padding: 28px 24px; color: var(--muted); }
+    .spinner { width: 18px; height: 18px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .legend { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
+    .coverage { padding: 14px 20px; margin-bottom: 16px; }
+    .coverage-head { font-weight: 600; margin-bottom: 8px; }
+    .coverage ul { list-style: none; margin: 0; padding: 0; }
+    .coverage li { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; flex-wrap: wrap; }
+    .coverage .mark { width: 14px; font-weight: 700; }
+    .coverage li.yes .mark { color: var(--accent); }
+    .coverage li.no .mark { color: var(--warn); }
+    .coverage li.no > span:nth-child(2) { color: var(--muted); }
+    .coverage li.no .small { flex-basis: 100%; padding-left: 24px; margin-top: -2px; }
+    .req-tag { display: inline-block; font-size: 12px; color: var(--muted); border: 1px solid var(--border-soft); border-radius: 999px; padding: 0 8px; }
+    /* job description / role, at the top */
+    .target { padding: 14px 20px; margin-bottom: 16px; }
+    .target-label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 4px; }
+    .target-preview { white-space: pre-line; font-size: 14px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0; }
+    .target.open .target-preview { display: none; }
+    .target details summary { cursor: pointer; font-size: 13px; color: var(--link); margin-top: 6px; }
+    .target pre { white-space: pre-wrap; font: inherit; font-size: 14px; color: var(--muted); margin: 8px 0 0; max-height: 420px; overflow: auto; }
+    /* editing */
+    .bullet-row { display: flex; gap: 10px; align-items: flex-start; }
+    .bullet-row .bullet-text { flex: 1; cursor: text; border-radius: 4px; padding: 2px 4px; margin: -2px -4px; }
+    .bullet-row .bullet-text:hover { background: var(--bg-soft); }
+    .bullet-edit { flex: 1; font-size: 16px; line-height: 1.55; min-height: 64px; }
+    .bullet-actions { display: flex; gap: 2px; flex-shrink: 0; opacity: 0.4; transition: opacity 0.15s; }
+    .bullets li:hover .bullet-actions, .bullet-actions:focus-within { opacity: 1; }
+    .meta-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: 6px; font-size: 13px; color: var(--muted); }
+    .meta-row .sources { margin: 0; }
+    .edited { color: var(--muted); font-size: 12px; }
+    .edited button { background: none; border: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; font-size: 12px; }
+    .edited button:hover { text-decoration: underline; }
+    .bullet-status { font-size: 12px; color: var(--accent); }
+    /* make these bullets stronger */
+    .strengthen { padding: 16px 20px; margin-top: 20px; }
+    .strengthen h2 { font-size: 16px; margin: 0 0 4px; }
+    .strengthen > p { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+    .question { padding: 12px 0; border-top: 1px solid var(--border-soft); }
+    .question .q-pr { font-size: 12px; color: var(--muted); }
+    .question .q-pr a { color: var(--muted); }
+    .question .q-text { margin: 2px 0 8px; font-weight: 500; }
+    .question textarea { min-height: 52px; }
+    .question .save-status { font-size: 12px; color: var(--accent); min-height: 16px; margin-top: 2px; }
+    .strengthen-actions { display: flex; gap: 10px; align-items: center; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+    .strengthen-actions form { margin: 0; }
+  </style>
+{% endblock %}
+
+{% block content %}
+  <div class="crumb"><a href="/tailor">← Tailor</a></div>
+  <div class="page-head">
+    <div>
+      <h1>{{ version.title }}</h1>
+      <p class="page-sub">{{ preset_label ~ " role" if preset_label else "From a job description" }} · {{ version.created_at.strftime("%b %-d, %Y") }}</p>
+    </div>
+    <div class="toolbar">
+      <span class="copy-status" id="copyStatus" role="status"></span>
+      {% if version.bullets and not running %}
+      <button class="btn" onclick="copyAll()">Copy all</button>
+      {% endif %}
+      {% if not running %}
+      <form method="post" action="/tailor/{{ version.id }}/regenerate" class="regenerate-form" data-edited="{{ edited_count }}"
+            onsubmit="return confirmRegenerate(this)">
+        <button class="btn" type="submit">Regenerate</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/tailor/{{ version.id }}/delete" onsubmit="return confirm('Delete this version?')">
+        <button class="btn btn-ghost danger" type="submit">Delete</button>
+      </form>
+    </div>
+  </div>
+
+  {# What this version was written for, at the top so bullets can be checked against it. #}
+  <div class="card target" id="target">
+    {% if version.job_description %}
+    <div class="target-label">Job description</div>
+    <p class="target-preview">{{ version.job_description }}</p>
+    <details ontoggle="document.getElementById('target').classList.toggle('open', this.open)">
+      <summary>Show the full job description</summary>
+      <pre>{{ version.job_description }}</pre>
+    </details>
+    {% else %}
+    <div class="target-label">Role</div>
+    <p class="target-preview">{{ preset_label }}: {{ preset_description }}</p>
+    {% endif %}
+  </div>
+
+  {% if limit_message %}<div class="notice notice-warn" role="alert">{{ limit_message }}</div>{% endif %}
+
+  {% if running %}
+  <div class="card writing" id="writing">
+    <span class="spinner" aria-hidden="true"></span>
+    <span>Picking your most relevant PRs and writing bullets… this usually takes under a minute.</span>
+  </div>
+  {% elif version.status == "error" %}
+  <div class="notice notice-warn" role="alert">{{ version.error_message or "Something went wrong." }} Click Regenerate to try again.</div>
+  {% endif %}
+
+  {% if coverage and version.bullets and not running %}
+  {% set covered = coverage | selectattr("bullets") | list | length %}
+  <div class="card coverage">
+    <div class="coverage-head">What the role asks for <span class="muted">· {{ covered }} of {{ coverage | length }} covered by these bullets</span></div>
+    <ul>
+      {% for c in coverage %}
+      <li class="{{ 'yes' if c.bullets else 'no' }}">
+        <span class="mark" aria-hidden="true">{{ "✓" if c.bullets else "○" }}</span>
+        <span>{{ c.requirement }}</span>
+        <span class="muted small">{% if c.bullets %}bullet {{ c.bullets | join(", ") }}{% else %}not covered by these bullets. If you have the experience, add a note to a related PR in <a href="/history">Work history</a> and regenerate, or write this bullet yourself.{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {% if version.bullets and not running %}
+  <div class="card">
+    <ul class="bullets">
+      {% for b in version.bullets %}
+      <li id="bullet-{{ b.id }}" data-id="{{ b.id }}" data-text="{{ b.text }}">
+        <div class="bullet-row">
+          <div class="bullet-text" tabindex="0" role="button" title="Click to edit" onclick="startEdit({{ b.id }})"
+               onkeydown="if (event.key === 'Enter') startEdit({{ b.id }})">{{ b.text | placeholders }}</div>
+          <div class="bullet-actions">
+            <button class="btn btn-ghost btn-sm" onclick="startEdit({{ b.id }})" aria-label="Edit bullet">Edit</button>
+            <button class="btn btn-ghost btn-sm danger" onclick="deleteBullet({{ b.id }})" aria-label="Delete bullet">Delete</button>
+          </div>
+        </div>
+        <div class="meta-row">
+          {% if b.requirement %}<span class="req-tag">{{ b.requirement }}</span>{% endif %}
+          <span class="sources">
+          {% for pid in b.source_pr_ids %}
+            {% set src = sources.get(pid) %}
+            {% if src %}
+            <a href="https://github.com/{{ src.repo }}/pull/{{ src.number }}" target="_blank" rel="noopener" title="{{ src.title }}">{{ src.repo }}#{{ src.number }}</a>
+            {% else %}
+            <span>a PR that's no longer connected</span>
+            {% endif %}
+          {% endfor %}
+          </span>
+          <span class="edited" id="edited-{{ b.id }}" {% if b.text == b.original_text %}hidden{% endif %}>Edited · <button onclick="resetBullet({{ b.id }})">Reset to AI version</button></span>
+          <span class="bullet-status" id="bstatus-{{ b.id }}" aria-live="polite"></span>
+        </div>
+        <div class="check" id="check-{{ b.id }}" {% if not b.unverified %}hidden{% endif %}>{% if b.unverified %}Check: {{ b.unverified | map("tojson") | join(", ") }} {% if b.unverified | length == 1 %}isn't{% else %}aren't{% endif %} in the source PRs or your notes.{% endif %}</div>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  <p class="legend"><mark class="placeholder">[X%]</mark> marks a number that would strengthen the bullet but isn't in your PRs. Click a bullet to edit it; your edits are saved automatically.</p>
+  {% endif %}
+
+  {% if questions and not running %}
+  <div class="card strengthen">
+    <h2>Make these bullets stronger</h2>
+    <p>Answer any of these about the PRs this version used. Answers are saved as notes on those PRs and used every time you tailor, then regenerate to fold them in.</p>
+    {% for q in questions %}
+    <div class="question">
+      <div class="q-pr"><a href="https://github.com/{{ q.repo }}/pull/{{ q.number }}" target="_blank" rel="noopener">{{ q.repo }}#{{ q.number }}</a> · {{ q.title }}</div>
+      <p class="q-text">{{ q.tip }}</p>
+      <textarea class="answer" data-summary="{{ q.summary_id }}" rows="2" placeholder="Your answer: numbers, impact, who it helped… (leave blank if you don't know)"></textarea>
+      <div class="save-status" id="astatus-{{ q.summary_id }}" aria-live="polite"></div>
+    </div>
+    {% endfor %}
+    <div class="strengthen-actions">
+      <form method="post" action="/tailor/{{ version.id }}/regenerate" data-edited="{{ edited_count }}" onsubmit="return confirmRegenerate(this)">
+        <button class="btn btn-primary" type="submit">Regenerate with my answers</button>
+      </form>
+      <span class="muted small">Uses 1 of your daily generations.</span>
+    </div>
+  </div>
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  <script>
+    const VERSION_ID = {{ version.id }};
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+    }
+    function withPlaceholders(text) {
+      return escapeHtml(text).replace(/\[[^\[\]]{1,40}\]/g, m => `<mark class="placeholder">${m}</mark>`);
+    }
+    function flash(id, text, color) {
+      const el = document.getElementById(`bstatus-${id}`);
+      el.style.color = color || "var(--accent)";
+      el.textContent = text;
+      if (text === "Saved") setTimeout(() => { if (el.textContent === "Saved") el.textContent = ""; }, 2000);
+    }
+
+    function copyAll() {
+      const text = [...document.querySelectorAll(".bullets li")].map(li => "• " + li.dataset.text).join("\n");
+      navigator.clipboard.writeText(text).then(() => {
+        const el = document.getElementById("copyStatus");
+        el.textContent = "Copied!";
+        setTimeout(() => el.textContent = "", 2000);
+      });
+    }
+
+    function confirmRegenerate(form) {
+      const edited = Number(document.querySelector(".regenerate-form")?.dataset.edited || form.dataset.edited || 0);
+      if (!edited) return true;
+      return confirm(`Regenerating writes new bullets and replaces your ${edited} edited bullet${edited === 1 ? "" : "s"}. Copy anything you want to keep first. Continue?`);
+    }
+    function setEditedCount(delta) {
+      document.querySelectorAll("form[data-edited]").forEach(f => f.dataset.edited = Math.max(0, Number(f.dataset.edited) + delta));
+    }
+
+    function applyBullet(li, data) {
+      const wasEdited = !document.getElementById(`edited-${data.id}`).hidden;
+      li.dataset.text = data.text;
+      li.querySelector(".bullet-text").innerHTML = withPlaceholders(data.text);
+      document.getElementById(`edited-${data.id}`).hidden = !data.edited;
+      const check = document.getElementById(`check-${data.id}`);
+      check.hidden = !data.unverified.length;
+      check.textContent = data.unverified.length
+        ? `Check: ${data.unverified.map(n => JSON.stringify(n)).join(", ")} ${data.unverified.length === 1 ? "isn't" : "aren't"} in the source PRs or your notes.` : "";
+      if (wasEdited !== data.edited) setEditedCount(data.edited ? 1 : -1);
+    }
+
+    function startEdit(id) {
+      const li = document.getElementById(`bullet-${id}`);
+      const view = li.querySelector(".bullet-text");
+      if (li.querySelector("textarea")) return;
+      const box = document.createElement("textarea");
+      box.className = "bullet-edit";
+      box.value = li.dataset.text;
+      box.maxLength = 400;
+      view.hidden = true;
+      view.after(box);
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+      let done = false;
+      const finish = async (save) => {
+        if (done) return;
+        done = true;
+        const text = box.value.replace(/\s+/g, " ").trim();
+        box.remove();
+        view.hidden = false;
+        if (!save || text === li.dataset.text) return;
+        if (!text) { flash(id, "A bullet can't be empty. Use Delete instead.", "var(--danger)"); return; }
+        flash(id, "Saving…", "var(--muted)");
+        try {
+          const resp = await fetch(`/tailor/${VERSION_ID}/bullets/${id}`, {
+            method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text}),
+          });
+          if (!resp.ok) throw new Error((await resp.json()).detail || resp.statusText);
+          applyBullet(li, await resp.json());
+          flash(id, "Saved");
+        } catch (e) {
+          flash(id, "Couldn't save: " + e.message, "var(--danger)");
+        }
+      };
+      box.addEventListener("blur", () => finish(true));
+      box.addEventListener("keydown", e => {
+        if (e.key === "Escape") { e.preventDefault(); finish(false); }
+        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finish(true); }
+      });
+    }
+
+    async function resetBullet(id) {
+      const li = document.getElementById(`bullet-${id}`);
+      try {
+        const resp = await fetch(`/tailor/${VERSION_ID}/bullets/${id}/reset`, {method: "POST"});
+        if (!resp.ok) throw new Error((await resp.json()).detail || resp.statusText);
+        applyBullet(li, await resp.json());
+        flash(id, "Reset");
+      } catch (e) {
+        flash(id, "Couldn't reset: " + e.message, "var(--danger)");
+      }
+    }
+
+    async function deleteBullet(id) {
+      if (!confirm("Delete this bullet?")) return;
+      try {
+        const resp = await fetch(`/tailor/${VERSION_ID}/bullets/${id}`, {method: "DELETE"});
+        if (!resp.ok) throw new Error((await resp.json()).detail || resp.statusText);
+        location.reload();  // renumbers the coverage checklist
+      } catch (e) {
+        flash(id, "Couldn't delete: " + e.message, "var(--danger)");
+      }
+    }
+
+    // "Make these bullets stronger": answers save as notes on the PR, like Work history.
+    document.querySelectorAll("textarea.answer").forEach(box => {
+      let timer, saved = "";
+      const save = async () => {
+        clearTimeout(timer);
+        const text = box.value.trim();
+        if (text === saved) return;
+        const status = document.getElementById(`astatus-${box.dataset.summary}`);
+        status.style.color = "var(--muted)"; status.textContent = "Saving…";
+        try {
+          const resp = await fetch(`/summaries/${box.dataset.summary}`, {
+            method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({user_notes: text}),
+          });
+          if (!resp.ok) throw new Error(resp.statusText);
+          saved = text;
+          status.style.color = "var(--accent)"; status.textContent = text ? "Saved to this PR's notes" : "";
+        } catch (e) {
+          status.style.color = "var(--danger)"; status.textContent = "Couldn't save; try again.";
+        }
+      };
+      box.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(save, 800); });
+      box.addEventListener("blur", save);
+    });
+
+    {% if running %}
+    // Poll until the bullets are written, then reload to show them.
+    (async function waitForBullets() {
+      while (true) {
+        await new Promise(r => setTimeout(r, 2000));
+        try {
+          const resp = await fetch("/tailor/{{ version.id }}/status");
+          if (!resp.ok) break;
+          const s = await resp.json();
+          if (s.status !== "running") { location.reload(); return; }
+        } catch { break; }
+      }
+    })();
+    {% endif %}
+  </script>
+{% endblock %}

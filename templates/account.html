@@ -1,0 +1,57 @@
+{% extends "app_base.html" %}
+{% set active = "account" %}
+{% block title %}Account{% endblock %}
+
+{% block head %}
+  <style>
+    .account-grid { max-width: 680px; }
+    .account-grid .card-body p { margin: 0 0 8px; }
+    .account-grid .card-body p:last-child { margin-bottom: 0; }
+    .danger-zone ul { padding-left: 20px; margin: 8px 0 12px; }
+    .danger-zone label { display: block; margin: 16px 0 6px; font-weight: 600; font-size: 14px; }
+    .danger-zone .error { color: var(--danger); margin: 10px 0 0; font-size: 14px; }
+  </style>
+{% endblock %}
+
+{% block content %}
+  <div class="page-head">
+    <div>
+      <h1>Account</h1>
+      <p class="page-sub">Signed in with GitHub as <strong>{{ user.github_username }}</strong></p>
+    </div>
+  </div>
+
+  <div class="account-grid">
+    <h2 class="section-title" style="margin-top:0">Repository access</h2>
+    <div class="card">
+      <div class="card-body">
+        <p class="muted">WorkLog can read pull requests only in the repositories you've shared with the WorkLog app.</p>
+        {% if install_url %}<p><a class="btn btn-sm" href="{{ install_url }}">Change which repositories</a></p>{% endif %}
+      </div>
+    </div>
+
+    <h2 class="section-title">Delete account</h2>
+    <div class="card danger-zone">
+      <div class="card-body">
+        <h2>This can't be undone</h2>
+        <p>Deleting your account permanently removes:</p>
+        <ul>
+          <li>your {{ repo_count }} connected repositor{{ "y" if repo_count == 1 else "ies" }} and {{ summary_count }} pull request{{ "" if summary_count == 1 else "s" }}, including your notes</li>
+          <li>your {{ version_count }} tailored version{{ "" if version_count == 1 else "s" }}</li>
+          <li>your sync history</li>
+          <li>your stored GitHub tokens. WorkLog's authorization on GitHub is revoked too.</li>
+        </ul>
+        <p class="muted">Want to keep your bullets? Copy them from your <a href="/tailor">tailored versions</a> first.</p>
+        <p class="muted">This doesn't remove the WorkLog app from your repositories on GitHub. Uninstall it in <a href="https://github.com/settings/installations">GitHub settings → Applications</a>.</p>
+        <form method="post" action="/account/delete">
+          <label for="confirm_username">Type <code>{{ user.github_username }}</code> to confirm</label>
+          <div class="inline-form" style="max-width: 460px">
+            <input type="text" id="confirm_username" name="confirm_username" autocomplete="off" required>
+            <button type="submit" class="btn btn-danger">Delete my account</button>
+          </div>
+          {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+        </form>
+      </div>
+    </div>
+  </div>
+{% endblock %}

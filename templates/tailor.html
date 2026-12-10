@@ -1,0 +1,97 @@
+{% extends "app_base.html" %}
+{% set active = "tailor" %}
+{% block title %}Tailor{% endblock %}
+
+{% block head %}
+  <style>
+    .tailor-form { max-width: 720px; }
+    .tailor-form .card-body { display: flex; flex-direction: column; gap: 16px; }
+    .field-label { font-weight: 600; font-size: 14px; margin: 0 0 6px; display: block; }
+    .roles { display: flex; flex-wrap: wrap; gap: 8px; }
+    .roles label { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500; background: var(--card); }
+    .roles input { accent-color: var(--accent); margin: 0; }
+    .roles label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+    #jdField[hidden] { display: none; }
+    .tailor-form textarea { min-height: 160px; }
+    .tailor-form input[type=text] { width: 100%; max-width: 360px; }
+    .form-error { color: var(--danger); margin: 0; font-size: 14px; }
+    .help { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+    .versions .table td:first-child a { font-weight: 600; color: var(--text); text-decoration: none; }
+    .versions .table td:first-child a:hover { color: var(--link); text-decoration: underline; }
+  </style>
+{% endblock %}
+
+{% block content %}
+  <div class="page-head">
+    <div>
+      <h1>Tailor to a role</h1>
+      <p class="page-sub">WorkLog picks the PRs that best fit the role and writes resume bullets for it. Each bullet links to the PRs it came from.</p>
+    </div>
+  </div>
+
+  {% if candidate_count == 0 %}
+  <div class="card empty-state">
+    <h2>Nothing to tailor yet</h2>
+    <p>Tailored bullets are written from your synced pull requests. Connect a repository and sync it first.</p>
+    <a class="btn btn-primary" href="/repos">Go to Repositories</a>
+  </div>
+  {% else %}
+  <form class="card tailor-form" method="post" action="/tailor">
+    <div class="card-body">
+      <div>
+        <span class="field-label">Role</span>
+        <div class="roles">
+          {% for key, (label, _desc) in presets.items() %}
+          <label><input type="radio" name="preset" value="{{ key }}" {% if form.preset == key %}checked{% endif %}> {{ label }}</label>
+          {% endfor %}
+          <label><input type="radio" name="preset" value="custom" {% if form.preset == "custom" %}checked{% endif %}> Paste a job description</label>
+        </div>
+      </div>
+      <div id="jdField" {% if form.preset != "custom" %}hidden{% endif %}>
+        <label class="field-label" for="job_description">Job description</label>
+        <textarea id="job_description" name="job_description" placeholder="Paste the posting: responsibilities, requirements, tech stack…">{{ form.job_description }}</textarea>
+        <p class="help">Used only to pick and phrase your bullets.</p>
+      </div>
+      <div>
+        <label class="field-label" for="title">Name <span class="muted" style="font-weight:400">(optional)</span></label>
+        <input type="text" id="title" name="title" value="{{ form.title }}" placeholder="e.g. Stripe, Backend" maxlength="200">
+      </div>
+      {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+      <div><button type="submit" class="btn btn-primary">Write bullets</button>
+        <span class="help" style="margin-left:8px">Uses {{ candidate_count }} synced PR{{ "" if candidate_count == 1 else "s" }} · {{ runs_left }} of {{ daily_limit }} generations left today.</span></div>
+    </div>
+  </form>
+  {% endif %}
+
+  <h2 class="section-title">Saved versions</h2>
+  {% if versions %}
+  <div class="card versions">
+    <table class="table">
+      <thead><tr><th>Name</th><th class="hide-sm">Created</th><th>Bullets</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for v in versions %}
+        <tr>
+          <td><a href="/tailor/{{ v.id }}">{{ v.title }}</a></td>
+          <td class="hide-sm muted num">{{ v.created_at.strftime("%b %-d, %Y") }}</td>
+          <td class="num">{{ v.bullets | length }}</td>
+          <td><span class="badge badge-{{ v.status }}">{{ "writing" if v.status == "running" else v.status }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">No versions yet. Each set of bullets you write is saved here, one per role or application.</p>
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  <script>
+    // Show the job-description box only for "Paste a job description".
+    document.querySelectorAll('input[name="preset"]').forEach(r => r.addEventListener("change", () => {
+      const custom = document.querySelector('input[name="preset"]:checked').value === "custom";
+      document.getElementById("jdField").hidden = !custom;
+      if (custom) document.getElementById("job_description").focus();
+    }));
+  </script>
+{% endblock %}

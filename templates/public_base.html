@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}WorkLog{% endblock %}</title>
+  <meta name="description" content="WorkLog turns the pull requests you've merged on GitHub into resume-ready bullet points. Read-only access, free during beta.">
+  <link rel="stylesheet" href="/static/app.css?v={{ css_version }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <a class="brand" href="/">Work<span>Log</span></a>
+      <span class="header-spacer"></span>
+      <a class="btn btn-dark btn-sm" href="/auth/github">Sign in with GitHub</a>
+    </div>
+  </header>
+
+  {% block content %}{% endblock %}
+
+  <footer class="site">
+    <div class="wrap">
+      <span>WorkLog · Free during beta</span>
+      <nav>
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="{{ contact_href }}">Contact</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

@@ -22,7 +22,7 @@ class FakeClient:
 def env(monkeypatch):
     monkeypatch.setattr(summarize, "load_dotenv", lambda: None)  # ignore the real .env
     monkeypatch.setattr(summarize.anthropic, "Anthropic", FakeClient)
-    for k in ("LLM_PROVIDER", "LOCAL_API_KEY", "LOCAL_BASE_URL", "LOCAL_MODEL", "ANTHROPIC_API_KEY"):
+    for k in ("LLM_PROVIDER", "LOCAL_API_KEY", "LOCAL_BASE_URL", "LOCAL_MODEL", "ANTHROPIC_API_KEY", "LOCAL_THINKING_BUDGET"):
         monkeypatch.delenv(k, raising=False)
     return monkeypatch
 
@@ -127,3 +127,43 @@ def test_local_without_base_url_raises(env):
     env.setenv("LLM_PROVIDER", "local")
     with pytest.raises(summarize.LLMUnavailable, match="LOCAL_BASE_URL"):
         summarize.load_anthropic_client()
+
+
+# --- LOCAL_THINKING_BUDGET ------------------------------------------------------------
+
+
+class KwargsClient(FakeClient):
+    def _create(self, model, **kwargs):
+        self.sent_models.append(model)
+        self.last = kwargs
+        return "ok"
+
+
+def test_local_thinking_budget_is_sent_and_capped(env):
+    local_server(env)
+    env.setenv("LOCAL_THINKING_BUDGET", "1024")
+    env.setattr(summarize.anthropic, "Anthropic", KwargsClient)
+    client = summarize.load_anthropic_client()
+    summarize.call_anthropic(client, "p", max_tokens=8000)
+    assert client.last["thinking"] == {"type": "enabled", "budget_tokens": 1024}
+    summarize.call_anthropic(client, "p", max_tokens=1000)
+    assert client.last["thinking"]["budget_tokens"] == 500  # stays below max_tokens
+
+
+@pytest.mark.parametrize("value", ["", "0", "-5", "lots"])
+def test_no_thinking_without_a_valid_budget(env, value):
+    local_server(env)
+    env.setenv("LOCAL_THINKING_BUDGET", value)
+    env.setattr(summarize.anthropic, "Anthropic", KwargsClient)
+    client = summarize.load_anthropic_client()
+    summarize.call_anthropic(client, "p", max_tokens=2048)
+    assert "thinking" not in client.last
+
+
+def test_thinking_budget_never_sent_to_claude_api(env):
+    env.setenv("ANTHROPIC_API_KEY", "sk-test")
+    env.setenv("LOCAL_THINKING_BUDGET", "1024")
+    env.setattr(summarize.anthropic, "Anthropic", KwargsClient)
+    client = summarize.load_anthropic_client()
+    summarize.call_anthropic(client, "p", max_tokens=2048)
+    assert "thinking" not in client.last

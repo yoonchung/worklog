@@ -107,6 +107,15 @@ def _build_data_section(item_obj) -> dict:
 
 
 
+def _local_thinking_budget() -> int | None:
+    raw = (os.environ.get("LOCAL_THINKING_BUDGET") or "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def is_local_client(client) -> bool:
     return hasattr(client, "worklog_local_model")
 
@@ -138,6 +147,15 @@ def call_anthropic(client, prompt, model="claude-haiku-5-5", max_tokens=512, jso
     # A local client (see load_anthropic_client) carries its own model name.
     model = getattr(client, "worklog_local_model", None) or model
     kwargs = {}
+    if local:
+        # Some local engines require thinking to be stated explicitly: LM
+        # Studio's engine for Qwen 4 rejects requests that leave it unset
+        # ("does not support chat-template option 'reasoning_effort'") or
+        # disable it. LOCAL_THINKING_BUDGET=<tokens> enables it with that
+        # budget; it must stay below max_tokens, so it's capped here.
+        budget = _local_thinking_budget()
+        if budget:
+            kwargs["thinking"] = {"type": "enabled", "budget_tokens": min(budget, max_tokens // 2)}
     if not local:
         output_config = {}
         if effort:

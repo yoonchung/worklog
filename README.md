@@ -59,7 +59,8 @@ Create a `.env` file:
 LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=...          # needed for LLM_PROVIDER=anthropic
 # LOCAL_BASE_URL=http://localhost:1234
-# LOCAL_MODEL=google/gemma-4-26b-a4b-qat   # full LM Studio model identifier
+# LOCAL_MODEL=qwen/qwen4-35b-a3b   # full LM Studio model identifier; load it with a 32K context
+# LOCAL_THINKING_BUDGET=1024       # only if your local engine requires thinking (LM Studio + Qwen 4 does)
 
 GITHUB_APP_CLIENT_ID=...   # the GitHub App's Client ID
 GITHUB_APP_CLIENT_SECRET=...

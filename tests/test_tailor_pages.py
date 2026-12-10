@@ -314,9 +314,9 @@ def test_version_page_shows_requirement_coverage(client, db, user):
 
     html = client.get(f"/tailor/{v.id}").text
 
-    assert "What the role asks for" in html and "1 of 3 covered by your PRs" in html
+    assert "What the role asks for" in html and "1 of 3 covered by these bullets" in html
     assert "bullet 1, 2" in html
-    assert html.count("no evidence in your PRs") == 2
+    assert html.count("not covered by these bullets") == 2
     assert '<span class="req-tag">React frontend</span>' in html
 
 

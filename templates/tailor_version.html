@@ -121,13 +121,13 @@
   {% if coverage and version.bullets and not running %}
   {% set covered = coverage | selectattr("bullets") | list | length %}
   <div class="card coverage">
-    <div class="coverage-head">What the role asks for <span class="muted">· {{ covered }} of {{ coverage | length }} covered by your PRs</span></div>
+    <div class="coverage-head">What the role asks for <span class="muted">· {{ covered }} of {{ coverage | length }} covered by these bullets</span></div>
     <ul>
       {% for c in coverage %}
       <li class="{{ 'yes' if c.bullets else 'no' }}">
         <span class="mark" aria-hidden="true">{{ "✓" if c.bullets else "○" }}</span>
         <span>{{ c.requirement }}</span>
-        <span class="muted small">{% if c.bullets %}bullet {{ c.bullets | join(", ") }}{% else %}no evidence in your PRs. Add a note to a related PR in <a href="/history">Work history</a> and regenerate, or write this bullet from your own experience.{% endif %}</span>
+        <span class="muted small">{% if c.bullets %}bullet {{ c.bullets | join(", ") }}{% else %}not covered by these bullets. If you have the experience, add a note to a related PR in <a href="/history">Work history</a> and regenerate, or write this bullet yourself.{% endif %}</span>
       </li>
       {% endfor %}
     </ul>

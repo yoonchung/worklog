@@ -17,6 +17,15 @@ WorkLog automates the translation. It reads your merged PRs, sends each one to C
 
 ![A tailored version in WorkLog](docs/screenshot.png)
 
+## Tech stack
+
+- **Backend:** Python 3.11+, FastAPI, SQLAlchemy 2, PostgreSQL, Alembic migrations
+- **AI:** Claude Haiku 5.5 for per-PR fact extraction and ranking; Claude Sonnet 5.5 (with server-side refusal fallback) for tailored bullets; optionally a local model through LM Studio's Anthropic-compatible API
+- **Auth and security:** read-only GitHub App (expiring user tokens with refresh), signed HttpOnly/Secure session cookies, browser-bound OAuth state, Fernet-encrypted tokens at rest
+- **Background work:** sync and tailoring jobs on a small thread pool with progress stored in the database; nightly sync with APScheduler
+- **Frontend:** server-rendered Jinja2 templates, one shared stylesheet (light and dark), a little vanilla JavaScript
+- **Tests:** pytest (in-memory SQLite, GitHub and Anthropic stubbed)
+
 ## Running locally
 
 **Prerequisites:** Python 3.11+, PostgreSQL
@@ -152,3 +161,14 @@ python3 scripts/summarize.py
 ```
 
 The CLI requires `GITHUB_TOKEN` and `ANTHROPIC_API_KEY` in `.env`. Set `LLM_PROVIDER=local` (with `LOCAL_BASE_URL`, optionally `LOCAL_MODEL`) to use a local LLM such as LM Studio instead; `ANTHROPIC_API_KEY` is then not needed.
+
+## Limitations and next steps
+
+- **Single process.** The nightly scheduler and the job threads run inside the web process, so run one worker/replica; scaling out means moving jobs to a queue and a separate worker.
+- **GitHub only.** Bitbucket and Jira are possible later sources; the facts and tailoring steps don't depend on GitHub.
+- **Checks are heuristics.** Unverified numbers, technology names, and scope words are flagged, but not every inaccurate claim can be caught. Read bullets before using them.
+- **Local models are less reliable than Claude Sonnet** at following the writing rules; they're best for development.
+
+## License
+
+MIT (see [LICENSE](LICENSE)).

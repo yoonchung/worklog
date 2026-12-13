@@ -222,3 +222,5 @@ __marimo__/
 todo
 ./__pycache__
 ./.venv
+# Railway IaC tooling (.railway/)
+node_modules/

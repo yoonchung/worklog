@@ -101,7 +101,7 @@
         {% for repo in repos %}
         <tr id="row-{{ repo.id }}">
           <td>
-            <a class="repo-link" href="https://github.com/{{ repo.full_name }}" target="_blank" rel="noopener">{{ repo.full_name }}</a>
+            <a class="repo-link" href="https://github.com/{{ repo.full_name }}" target="_blank" rel="noopener">{{ repo.full_name | wbr_slash }}</a>
             {% if repo.id in no_access_ids %}
             <div class="inline-warn">WorkLog can't read this repo, so syncing will fail.{% if install_url %} <a href="{{ install_url }}">Give access on GitHub</a>{% endif %}</div>
             {% endif %}
@@ -155,7 +155,7 @@
       <tbody>
         {% for log in sync_logs %}
         <tr>
-          <td>{{ log.repository.full_name }}</td>
+          <td>{{ log.repository.full_name | wbr_slash }}</td>
           <td class="hide-sm muted num">{{ log.synced_at.strftime("%Y-%m-%d %H:%M") }}</td>
           <td class="num">{% if log.status == "running" %}{{ log.prs_synced + log.prs_skipped }}{% if log.prs_total is not none %} of {{ log.prs_total }}{% endif %} so far{% else %}{{ log.prs_synced }} new{% if log.prs_skipped %}, {{ log.prs_skipped }} failed{% endif %}{% endif %}</td>
           <td>

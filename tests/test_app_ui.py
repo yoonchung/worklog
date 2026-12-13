@@ -151,3 +151,16 @@ def test_summary_card_shows_extracted_facts(client, db, user):
     assert '<span class="chip">FastAPI</span><span class="chip">Redis</span>' in html
     assert "<strong>Impact:</strong> Load time 10 min to 20 s" in html
     assert "<strong>Scale:</strong>" not in html
+
+
+def test_repo_names_can_break_after_the_slash():
+    from app.templating import break_after_slash
+
+    assert str(break_after_slash("me/proj")) == "me/<wbr>proj"
+    assert str(break_after_slash("<b>/x")) == "&lt;b&gt;/<wbr>x"  # escaped first
+
+
+def test_stylesheet_keeps_wide_tables_inside_cards(client):
+    css = client.get("/static/app.css").text
+    assert ".card:has(> .table) { overflow-x: auto; }" in css
+    assert ".row-actions { flex-wrap: wrap;" in css

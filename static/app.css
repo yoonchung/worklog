@@ -113,6 +113,10 @@ select:hover { border-color: var(--muted); }
 
 /* tables */
 .table { width: 100%; border-collapse: collapse; }
+/* A table that still doesn't fit scrolls inside its card instead of
+   spilling past the card's rounded edge. */
+.card:has(> .table) { overflow-x: auto; }
+.table td { overflow-wrap: break-word; }
 .table th, .table td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
 .table th { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); background: var(--bg-soft); }
 .table tr:last-child td { border-bottom: none; }
@@ -164,6 +168,8 @@ select:hover { border-color: var(--muted); }
 .doc li { margin-bottom: 6px; }
 
 @media (max-width: 760px) {
+  .row-actions { flex-wrap: wrap; gap: 4px; }
+  .row-actions .btn { padding: 4px 10px; }
   header.site .wrap { gap: 12px; height: auto; padding-top: 10px; padding-bottom: 10px; flex-wrap: wrap; }
   .app-nav { order: 3; width: 100%; overflow-x: auto; }
   .header-user .username { display: none; }

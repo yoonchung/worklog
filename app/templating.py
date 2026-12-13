@@ -56,3 +56,11 @@ def highlight_placeholders(text: str) -> Markup:
 
 
 templates.env.filters["placeholders"] = highlight_placeholders
+
+
+def break_after_slash(text: str) -> Markup:
+    """Escape text and allow a line break after each "/" (owner/repo on narrow screens)."""
+    return Markup(str(escape(text or "")).replace("/", "/<wbr>"))
+
+
+templates.env.filters["wbr_slash"] = break_after_slash

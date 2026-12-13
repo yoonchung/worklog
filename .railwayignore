@@ -1,0 +1,14 @@
+# Keep local-only files out of `railway up` uploads. Normal deploys build from
+# GitHub (committed files only); this is a backstop.
+.env
+.env.*
+.venv/
+__pycache__/
+*.sql
+*.json
+!package.json
+notes.sh
+CLAUDE.md
+.claude/
+docs/*.md
+tests/

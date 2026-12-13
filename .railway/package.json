@@ -1,0 +1,8 @@
+{
+  "name": "worklog-railway-config",
+  "private": true,
+  "description": "Railway infrastructure-as-code tooling for WorkLog. Not part of the app build.",
+  "devDependencies": {
+    "railway": "^3.22.0"
+  }
+}

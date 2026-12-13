@@ -136,6 +136,10 @@ scripts/
 
 **Session cookies, not JWTs.** Signed session cookies (itsdangerous `URLSafeTimedSerializer`) rather than JWTs. JWTs require token revocation infrastructure to invalidate on logout; signed cookies with a server-side secret can be invalidated simply by rotating the secret. For a single-server app, the tradeoff is straightforward.
 
+## Deploying
+
+WorkLog deploys to Railway as one web service plus PostgreSQL, defined in `.railway/railway.ts`. Migrations run before each deploy. See [docs/deploy.md](docs/deploy.md) for the one-time setup (production GitHub App, secrets, cost limits) and a smoke test.
+
 ## Tests
 
 ```bash
